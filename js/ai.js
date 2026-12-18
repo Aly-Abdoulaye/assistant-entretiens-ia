@@ -16,7 +16,10 @@ IP.ai = (() => {
   /* ---------- IA intégrée (relais serveur) ---------- */
   let proxyReady = false;
   function proxyEndpoint() {
-    if (IP.config.proxyUrl) return IP.config.proxyUrl;
+    if (IP.config.proxyUrl) {
+      try { if (new URL(IP.config.proxyUrl).origin === location.origin) return "/api/gemini"; } catch (_) {}
+      return IP.config.proxyUrl;
+    }
     // Pas de relais sur file:// ni sur GitHub Pages (site statique) sans adresse explicite.
     if (!/^https?:$/.test(location.protocol) || /\.github\.io$/.test(location.hostname)) return "";
     return "/api/gemini";

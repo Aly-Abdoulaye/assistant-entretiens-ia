@@ -35,6 +35,11 @@ L'interface est **sombre, premium et immersive**, tout en restant pensée pour *
 - **Bilan encourageant** : jauge lumineuse, radar des compétences, comparaison avec la session précédente du même domaine.
 - **Accessibilité** : taille du texte réglable, réduction des animations, navigation au clavier.
 
+## 🌐 Démo en ligne
+
+- **Application (IA intégrée)** : https://assistant-entretiens-ia.vercel.app/
+- Version GitHub Pages : https://aly-abdoulaye.github.io/assistant-entretiens-ia/
+
 ## 🔐 IA intégrée (aucune clé à saisir)
 
 L'application fournit l'IA **par défaut** : l'utilisateur n'a rien à configurer.
