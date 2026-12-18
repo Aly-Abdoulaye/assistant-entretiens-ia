@@ -1500,7 +1500,10 @@
   $("#set-gender").addEventListener("change", (e) => {
     IP.storage.saveSettings({ recruiterGender: e.target.value });
     const a = IP.avatar.get();
-    if ((!a || a.builtin) && IP.avatar.builtin(e.target.value) && !IP.storage.getSettings().avatarDisabled) IP.avatar.useBuiltin(e.target.value);
+    if ((!a || a.builtin) && IP.avatar.builtin(e.target.value)) {
+      IP.storage.saveSettings({ avatarDisabled: false });
+      IP.avatar.useBuiltin(e.target.value);
+    }
   });
   $("#btn-import-avatar").addEventListener("click", () => $("#avatar-file").click());
   $("#avatar-file").addEventListener("change", async (e) => {
