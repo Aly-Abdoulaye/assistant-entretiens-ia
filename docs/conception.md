@@ -246,7 +246,7 @@ sequenceDiagram
 ```mermaid
 flowchart TD
     A([Début]) --> B[Configurer domaine, poste, niveau, type, style]
-    B --> C{IA disponible ? (clé perso ou relais intégré)}
+    B --> C{"IA disponible ? (clé perso ou relais intégré)"}
     C -- Oui --> D[Générer le plan avec Gemini]
     C -- Non --> E[Plan depuis la banque de questions]
     D -- Erreur --> E
