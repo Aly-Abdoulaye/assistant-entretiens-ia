@@ -38,11 +38,11 @@
      ============================================================ */
   function applyComfort() {
     const st = IP.storage.getSettings();
-    const theme = st.theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+    const theme = st.theme || "dark";
     document.documentElement.dataset.theme = theme;
     document.documentElement.style.setProperty("--font-scale", st.fontScale || 1);
     document.documentElement.classList.toggle("reduce-motion", !!st.reduceMotion);
-    $('meta[name="theme-color"]').setAttribute("content", theme === "dark" ? "#0f1218" : "#f6f5f1");
+    $('meta[name="theme-color"]').setAttribute("content", theme === "dark" ? "#05060d" : "#f6f5f1");
   }
   $("#btn-theme").addEventListener("click", () => {
     const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
@@ -583,6 +583,42 @@
     else $("#answer").focus();
   }
 
+  /* ---------- Vumètre : l'orbe réagit à la voix du candidat ---------- */
+  const meter = { stream: null, ctx: null, raf: 0 };
+  async function startMeter() {
+    if (meter.stream || !navigator.mediaDevices?.getUserMedia) return;
+    try {
+      meter.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      meter.ctx = new AC();
+      const an = meter.ctx.createAnalyser();
+      an.fftSize = 512;
+      meter.ctx.createMediaStreamSource(meter.stream).connect(an);
+      const data = new Uint8Array(an.fftSize);
+      const wrap = $("#recruiter .orb-wrap");
+      let smooth = 0;
+      const loop = () => {
+        an.getByteTimeDomainData(data);
+        let sum = 0;
+        for (let i = 0; i < data.length; i++) { const x = (data[i] - 128) / 128; sum += x * x; }
+        const lvl = IP.stt.isListening() ? Math.min(1, Math.sqrt(sum / data.length) * 5) : 0;
+        smooth = smooth * 0.7 + lvl * 0.3;
+        wrap.style.setProperty("--lvl", smooth.toFixed(3));
+        meter.raf = requestAnimationFrame(loop);
+      };
+      loop();
+    } catch (e) { console.warn("Vumètre indisponible", e); }
+  }
+  function stopMeter() {
+    cancelAnimationFrame(meter.raf);
+    if (meter.stream) meter.stream.getTracks().forEach((t) => t.stop());
+    if (meter.ctx) meter.ctx.close().catch(() => {});
+    meter.stream = meter.ctx = null;
+    const wrap = $("#recruiter .orb-wrap");
+    if (wrap) wrap.style.setProperty("--lvl", 0);
+  }
+
   /* ---------- Micro ---------- */
   function startListening() {
     if (!IP.stt.supported) {
@@ -595,7 +631,7 @@
       onState: (on) => updateMicUI(on),
       onError: (m) => toast(m, "error")
     });
-    if (ok && state.live) state.live.answerMode = "voice";
+    if (ok && state.live) { state.live.answerMode = "voice"; startMeter(); }
   }
 
   function updateMicUI(on) {
@@ -765,6 +801,7 @@
   function stopLiveMedia() {
     IP.stt.stop();
     IP.tts.stop();
+    stopMeter();
     if (state.live) clearInterval(state.live.timer);
   }
 
@@ -1181,6 +1218,15 @@
   window.addEventListener("beforeunload", (e) => {
     if (state.live && !state.live.finished) { e.preventDefault(); e.returnValue = ""; }
   });
+
+  /* Effet projecteur : la lumière des cartes suit la souris */
+  document.addEventListener("pointermove", (e) => {
+    const card = e.target.closest && e.target.closest(".card");
+    if (!card) return;
+    const r = card.getBoundingClientRect();
+    card.style.setProperty("--mx", `${e.clientX - r.left}px`);
+    card.style.setProperty("--my", `${e.clientY - r.top}px`);
+  }, { passive: true });
 
   applyComfort();
   renderSetupChoices();

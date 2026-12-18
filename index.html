@@ -1,11 +1,11 @@
 <!DOCTYPE html>
-<html lang="fr" data-theme="light">
+<html lang="fr" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>InterviewPro — Votre coach d'entretien personnel</title>
   <meta name="description" content="Simulateur d'entretien d'embauche par IA : recruteur virtuel spécialisé, texte, voix et vidéo live, évaluation, statistiques et historique." />
-  <meta name="theme-color" content="#f6f5f1" />
+  <meta name="theme-color" content="#05060d" />
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -15,13 +15,15 @@
     // Applique le thème avant l'affichage pour éviter un flash
     try {
       const s = JSON.parse(localStorage.getItem("ip.settings.v1") || "{}");
-      const t = s.theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+      const t = s.theme || "dark";
       document.documentElement.dataset.theme = t;
       if (s.fontScale) document.documentElement.style.setProperty("--font-scale", s.fontScale);
     } catch (e) {}
   </script>
 </head>
 <body>
+  <div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><linearGradient id="ring-g" x1="0" x2="1" y1="0" y2="1"><stop offset="0" stop-color="#a78bfa"/><stop offset="0.5" stop-color="#22d3ee"/><stop offset="1" stop-color="#f472b6"/></linearGradient></defs></svg>
   <a class="skip-link" href="#main">Aller au contenu</a>
   <div id="toasts" class="toasts" aria-live="polite"></div>
 
@@ -30,7 +32,7 @@
     <aside class="sidebar" aria-label="Navigation principale">
       <a class="brand" href="#" data-nav="home">
         <span class="brand-logo" aria-hidden="true">
-          <svg viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="currentColor"/><path d="M10 21.5c0-3 2.7-5 6-5s6 2 6 5" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/><circle cx="16" cy="11.5" r="3.6" fill="#fff"/><circle cx="24.5" cy="8" r="2.6" fill="#ffb86b"/></svg>
+          <svg viewBox="0 0 32 32"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8b5cf6"/><stop offset="1" stop-color="#06b6d4"/></linearGradient></defs><rect width="32" height="32" rx="9" fill="url(#lg)"/><path d="M10 21.5c0-3 2.7-5 6-5s6 2 6 5" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/><circle cx="16" cy="11.5" r="3.6" fill="#fff"/><circle cx="24.5" cy="8" r="2.6" fill="#ffb86b"/></svg>
         </span>
         <span class="brand-text"><strong>InterviewPro</strong><small>Coach d'entretien</small></span>
       </a>
@@ -66,7 +68,7 @@
         <div class="home-hero card">
           <div class="home-hero-text">
             <span class="eyebrow" id="home-greeting">Bonjour 👋</span>
-            <h1>Prêt à décrocher votre prochain poste ?</h1>
+            <h1>Prêt à décrocher <span class="grad-text">votre prochain poste</span> ?</h1>
             <p>Entraînez-vous avec un recruteur virtuel spécialisé dans votre métier. Parlez, écrivez ou activez la caméra : vous progressez à votre rythme, sans jugement.</p>
             <div class="hero-actions">
               <button class="btn btn-primary btn-lg" data-nav="train">
@@ -82,11 +84,15 @@
             </ul>
           </div>
           <div class="home-hero-art" aria-hidden="true">
-            <div class="mock-call">
-              <div class="mock-avatar"></div>
-              <div class="mock-bubble b1">« Parlez-moi d'un projet dont vous êtes fier. »</div>
-              <div class="mock-bubble b2">Note : 8/10 · Très bon exemple chiffré ✨</div>
-              <div class="mock-pip"></div>
+            <div class="hero-orb">
+              <div class="orb-wrap small">
+                <svg class="orb-rings" viewBox="0 0 300 300"><circle class="ring r1" cx="150" cy="150" r="140"/><circle class="ring r2" cx="150" cy="150" r="124"/><circle class="ring r3" cx="150" cy="150" r="108"/></svg>
+                <div class="orb-glow"></div>
+                <div class="orb"><div class="orb-swirl"></div><div class="orb-face"><div class="orb-eyes"><i></i><i></i></div><div class="orb-voice idle"><i></i><i></i><i></i><i></i><i></i></div></div></div>
+              </div>
+              <div class="float-card fc1"><span class="fc-dot"></span>« Parlez-moi d'un projet dont vous êtes fier. »</div>
+              <div class="float-card fc2"><strong>8,5/10</strong> Exemple concret et chiffré ✨</div>
+              <div class="float-card fc3"><span class="fc-wave"><i></i><i></i><i></i><i></i></span> Je vous écoute…</div>
             </div>
           </div>
         </div>
@@ -317,46 +323,22 @@
             <div class="stage-status"><span id="ai-dot" class="status-dot"></span><span id="ai-status">Connexion…</span></div>
 
             <div class="recruiter" id="recruiter">
-              <div class="halo"></div>
-              <svg class="recruiter-svg" viewBox="0 0 240 240" aria-hidden="true">
-                <defs>
-                  <clipPath id="rc-clip"><circle cx="120" cy="120" r="112"/></clipPath>
-                </defs>
-                <circle cx="120" cy="120" r="112" class="rc-bg"/>
-                <g clip-path="url(#rc-clip)">
-                  <!-- buste -->
-                  <path class="rc-jacket" d="M28 252c4-46 40-70 92-70s88 24 92 70z"/>
-                  <path class="rc-shirt" d="M100 184l20 30 20-30-6-6h-28z"/>
-                  <path class="rc-jacket-l" d="M100 184l20 30-12 38H52c6-36 24-60 48-68z"/>
-                  <path class="rc-jacket-r" d="M140 184l-20 30 12 38h56c-6-36-24-60-48-68z"/>
-                  <rect x="106" y="150" width="28" height="36" rx="12" class="rc-skin-d"/>
-                  <!-- tête -->
-                  <g class="rc-head">
-                    <ellipse cx="120" cy="112" rx="44" ry="50" class="rc-skin"/>
-                    <path class="rc-hair" d="M74 108c-4-40 22-62 48-62 30 0 50 20 46 58-6-16-18-26-34-28-14 10-38 14-60 32z"/>
-                    <ellipse cx="76" cy="118" rx="7" ry="11" class="rc-skin-d"/>
-                    <ellipse cx="164" cy="118" rx="7" ry="11" class="rc-skin-d"/>
-                    <!-- yeux -->
-                    <g class="rc-eyes">
-                      <ellipse class="rc-eye" cx="102" cy="116" rx="4.5" ry="5.5"/>
-                      <ellipse class="rc-eye" cx="138" cy="116" rx="4.5" ry="5.5"/>
-                    </g>
-                    <path class="rc-brow" d="M94 104q8-5 16 0M130 104q8-5 16 0"/>
-                    <path class="rc-nose" d="M120 120q-3 10 2 14"/>
-                    <!-- bouche -->
-                    <g class="rc-mouth-g">
-                      <path class="rc-smile" d="M106 140q14 10 28 0"/>
-                      <ellipse class="rc-mouth" cx="120" cy="142" rx="9" ry="2"/>
-                    </g>
-                    <!-- casque micro -->
-                    <path class="rc-headset" d="M72 112c0-36 22-58 48-58s48 22 48 58"/>
-                    <rect x="64" y="106" width="12" height="24" rx="6" class="rc-accent"/>
-                    <path class="rc-headset" d="M70 128c2 18 16 24 30 22"/>
-                    <circle cx="101" cy="150" r="4" class="rc-accent"/>
-                  </g>
-                </g>
-              </svg>
-              <div class="voice-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+              <div class="orb-wrap" aria-hidden="true">
+                <svg class="orb-rings" viewBox="0 0 300 300">
+                  <circle class="ring r1" cx="150" cy="150" r="140" />
+                  <circle class="ring r2" cx="150" cy="150" r="124" />
+                  <circle class="ring r3" cx="150" cy="150" r="108" />
+                </svg>
+                <div class="orb-glow"></div>
+                <div class="orb">
+                  <div class="orb-swirl"></div>
+                  <div class="orb-face">
+                    <div class="orb-eyes"><i></i><i></i></div>
+                    <div class="orb-voice"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+                  </div>
+                </div>
+                <div class="orb-particles"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+              </div>
               <div class="recruiter-name" id="recruiter-name">Alex · Recruteur</div>
             </div>
 

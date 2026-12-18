@@ -24,15 +24,16 @@ InterviewPro est une **application web** qui fait passer au candidat un entretie
 
 ## 🎨 Expérience utilisateur
 
-L'interface a été pensée pour **mettre le candidat à l'aise** :
+L'interface est **sombre, premium et immersive**, tout en restant pensée pour **mettre le candidat à l'aise** :
 
-- **Design calme et professionnel** : thème clair aux tons chauds par défaut, **mode sombre** en un clic, navigation par barre latérale (barre d'onglets en bas sur mobile).
-- **Accueil personnalisé** : salutation par prénom, résumé de progression, derniers entretiens, conseil du jour, entraînement express en 3 questions.
+- **Ambiance « futuriste »** : fond aurore animé, cartes en verre dépoli avec halo qui suit la souris, dégradés néon violet / cyan, boutons lumineux. Un **thème clair** reste disponible en un clic.
+- **Recruteur IA holographique** : un orbe animé avec anneaux lumineux qui **parle** (barres de voix), **écoute** (il réagit en direct au volume de votre micro) et **réfléchit** (anneaux accélérés).
+- **Accueil spectaculaire** : salutation par prénom, orbe flottant entouré de cartes d'indicateurs, résumé de progression, derniers entretiens, conseil du jour, entraînement express en 3 questions.
 - **Configuration en 3 étapes** (domaine → poste et profil → style) avec récapitulatif permanent et suggestions de postes.
-- **Salle d'attente** : test de la caméra, vumètre du micro, écoute de la voix du recruteur, **respiration guidée** pour réduire le stress, questions masquées ou visibles au choix.
-- **Entretien rassurant** : recruteur illustré et animé (il parle, écoute et réfléchit), **bouton pause** qui arrête le chronomètre, conseils à la demande, messages bienveillants, raccourcis clavier (M micro, R répéter, H conseil, P pause, C caméra).
-- **Bilan encourageant** : message adapté au score et comparaison avec la session précédente du même domaine.
-- **Accessibilité** : taille du texte réglable, réduction des animations, navigation au clavier, contrastes soignés.
+- **Salle d'attente** : test de la caméra, vumètre du micro, écoute de la voix du recruteur, **respiration guidée** pour réduire le stress.
+- **Entretien en mode visio** : webcam du candidat, **bouton pause** qui arrête le chronomètre, conseils à la demande, raccourcis clavier (M micro, R répéter, H conseil, P pause, C caméra).
+- **Bilan encourageant** : jauge lumineuse, radar des compétences, comparaison avec la session précédente du même domaine.
+- **Accessibilité** : taille du texte réglable, réduction des animations, navigation au clavier.
 
 ## 🚀 Démarrage rapide
 
