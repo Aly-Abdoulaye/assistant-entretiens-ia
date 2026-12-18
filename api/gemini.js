@@ -30,12 +30,21 @@ async function availableModels(key) {
     return list;
   } catch (_) { return modelCache.list; }
 }
-function bestModel(list) {
-  const p = PREFERRED_MODELS.find((m) => list.includes(m));
-  if (p) return p;
-  const v = (n) => parseFloat((n.match(/\d+(\.\d+)?/) || [0])[0]);
-  const stable = list.filter((n) => !/preview|exp/.test(n)).sort((a, b) => v(b) - v(a));
-  return stable.find((n) => /flash/.test(n) && !/lite/.test(n)) || stable[0] || list[0] || null;
+// Ordre d'essai des modèles : chaque modèle a son propre quota gratuit chez Google.
+// Si un modèle a épuisé son quota (429) ou n'existe plus (404), on passe au suivant.
+const v = (n) => parseFloat((n.match(/\d+(\.\d+)?/) || [0])[0]);
+function rankModels(list) {
+  const env = (process.env.GEMINI_MODELS || "").split(",").map((x) => x.trim()).filter(Boolean);
+  const score = (n) => (/preview|exp/.test(n) ? 100 : 0) + (/pro/.test(n) ? 50 : 0) + (/lite/.test(n) ? 0 : 1) - v(n);
+  const ranked = list.filter((n) => !/pro/.test(n)).sort((a, b) => score(a) - score(b));
+  return [...new Set([...env, ...PREFERRED_MODELS.filter((m) => list.includes(m) && !/pro/.test(m)), ...ranked])];
+}
+const exhausted = new Map(); // modèle -> date jusqu'à laquelle il est indisponible
+let lastGood = null;
+function retryDelayMs(msg) {
+  const m = /retry in ([\d.]+)s/i.exec(msg || "");
+  if (m) return Math.min(Number(m[1]) * 1000, 24 * 3600e3);
+  return /per day|daily/i.test(msg || "") ? 3 * 3600e3 : 60e3;
 }
 const MAX_BODY_BYTES = 4 * 1024 * 1024; // documents joints (PDF scanné, photo de CV)
 
@@ -79,7 +88,7 @@ async function readBody(req) {
   return data;
 }
 
-module.exports = async function handler(req, res) {
+async function handler(req, res) {
   const origin = req.headers.origin;
   if (!allowedOrigin(origin)) return send(res, 403, { error: { message: "Origine non autorisée" } });
   if (origin) {
@@ -130,26 +139,47 @@ module.exports = async function handler(req, res) {
   });
 
   try {
-    let upstream = await call(model);
-    if (upstream.status === 404) {
-      // Modèle retiré ou inconnu : on bascule sur le meilleur modèle disponible.
-      const next = bestModel(await availableModels(key));
-      if (next && next !== model) { model = next; upstream = await call(model); }
+    const now = Date.now();
+    const chain = [...new Set([lastGood, model, ...rankModels(await availableModels(key))])]
+      .filter((m) => m && !(exhausted.get(m) > now))
+      .slice(0, 6);
+    if (!chain.length) chain.push(model);
+    let upstream, text = "", used = chain[0], quotaHit = false;
+    for (const m of chain) {
+      used = m;
+      upstream = await call(m);
+      text = await upstream.text();
+      if (upstream.ok) { lastGood = m; break; }
+      let msg = "";
+      try { msg = JSON.parse(text)?.error?.message || ""; } catch (_) {}
+      if (upstream.status === 429) { quotaHit = true; exhausted.set(m, Date.now() + retryDelayMs(msg)); if (lastGood === m) lastGood = null; continue; }
+      if (upstream.status === 404) { exhausted.set(m, Date.now() + 24 * 3600e3); continue; }
+      if (upstream.status >= 500) continue;
+      break; // autre erreur (requête invalide…) : inutile d'essayer d'autres modèles
     }
-    const text = await upstream.text();
     res.statusCode = upstream.status;
-    res.setHeader("X-Model-Used", model);
+    res.setHeader("X-Model-Used", used);
     res.setHeader("Content-Type", "application/json; charset=utf-8");
     res.setHeader("Cache-Control", "no-store");
-    // Ne jamais renvoyer d'information sur la clé en cas d'erreur.
     if (!upstream.ok) {
       let msg = "Erreur du service IA";
       try { msg = JSON.parse(text)?.error?.message || msg; } catch (_) {}
+      if (upstream.status === 429 || quotaHit) msg = "QUOTA_DAY: le quota gratuit quotidien de l'IA est épuisé pour aujourd'hui.";
       msg = msg.replace(/AIza[0-9A-Za-z_\-]{20,}/g, "***");
       return res.end(JSON.stringify({ error: { message: msg } }));
     }
     return res.end(text);
   } catch (e) {
     return send(res, 502, { error: { message: "Service IA injoignable" } });
+  }
+};
+
+module.exports = async function safeHandler(req, res) {
+  try { return await handler(req, res); }
+  catch (e) {
+    if (!res.headersSent) {
+      if (req.headers.origin) res.setHeader("Access-Control-Allow-Origin", req.headers.origin);
+      return send(res, 500, { error: { message: "Erreur interne du relais IA" } });
+    }
   }
 };

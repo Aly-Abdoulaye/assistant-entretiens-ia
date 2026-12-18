@@ -108,6 +108,7 @@ IP.ai = (() => {
           let detail = "";
           try { detail = (await res.json())?.error?.message || ""; } catch (_) {}
           if (viaProxy && res.status === 429 && /limite d'utilisation/i.test(detail)) throw new AIError(detail, "RATE_LIMIT");
+          if (res.status === 429 && /QUOTA_DAY|per day|quota/i.test(detail)) throw new AIError("Quota gratuit de l'IA épuisé pour aujourd'hui", "RATE_LIMIT");
           if (res.status === 400 && /api key/i.test(detail)) throw new AIError(viaProxy ? "IA intégrée indisponible (clé du serveur refusée)" : "Clé API invalide", "BAD_KEY");
           if (res.status === 403) throw new AIError("Accès refusé par l'API (clé ou projet non autorisé)", "BAD_KEY");
           if (res.status === 404) throw new AIError(`Modèle « ${model} » introuvable`, "BAD_MODEL");
@@ -127,7 +128,8 @@ IP.ai = (() => {
       }
       if (attempt < delays.length) await new Promise((r) => setTimeout(r, delays[attempt]));
     }
-    throw lastErr instanceof AIError ? lastErr : new AIError(lastErr?.message || "Erreur réseau", "NETWORK");
+    if (lastErr instanceof AIError) throw lastErr;
+    throw new AIError(/fetch|network/i.test(lastErr?.message || "") ? "serveur IA injoignable, vérifiez votre connexion internet" : (lastErr?.message || "Erreur réseau"), "NETWORK");
   }
 
   async function testKey(apiKey) {
@@ -335,6 +337,29 @@ Réponse du candidat${turn.mode === "voice" ? " (transcrite depuis l'oral, ignor
     return r;
   }
 
+  /** Évalue toutes les réponses en un seul appel (économise le quota). */
+  async function evaluateMany(setup, turns) {
+    if (!isOnline()) return Promise.all(turns.map((t) => offline.evaluateAnswer(setup, t, false)));
+    const list = turns.map((t, i) => `${i + 1}. Question : ${t.question}\nÉléments attendus : ${(t.keyPoints || []).join(", ") || "non précisés"}\nRéponse (transcrite depuis l'oral, ignore les fautes de transcription) : """${t.answer}"""`).join("\n\n");
+    const prompt = `${contextBlock(setup)}
+
+Voici les ${turns.length} échanges d'un entretien oral :
+${list}
+
+Évalue CHAQUE réponse, dans le même ordre. Pour chacune, retourne :
+- score : note de 0 à 10 (pertinence, précision, structure, exemples concrets ; une réponse vide ou hors-sujet vaut 0 à 2)
+- reaction : courte réaction du recruteur (1 phrase)
+- feedback : analyse en 2-3 phrases adressée au candidat (vouvoiement)
+- strengths : 1 à 3 points forts
+- improvements : 1 à 3 axes d'amélioration concrets
+- idealAnswer : exemple de réponse modèle concise (4-6 phrases)
+- followUp : chaîne vide`;
+    const r = await callGemini({ system: systemPrompt(setup), prompt, schema: S("OBJECT", { properties: { evaluations: S("ARRAY", { items: evalSchema }) }, required: ["evaluations"] }), temperature: 0.4 });
+    const evs = r.evaluations || [];
+    if (evs.length !== turns.length) throw new AIError("Évaluation groupée incomplète", "EMPTY");
+    return evs.map((e) => Object.assign(e, { score: clamp(Number(e.score) || 0, 0, 10), followUp: "" }));
+  }
+
   async function finalReport(setup, turns, metrics) {
     if (!isOnline()) return offline.finalReport(setup, turns, metrics);
     const transcript = turns.map((t, i) =>
@@ -485,7 +510,7 @@ Rédige le bilan final. Retourne :
   }
 
   return {
-    generatePlan, evaluateAnswer, finalReport, testKey, isOnline, AIError, detectProxy, mode, pickModel, readDocument, proxyBase, generatePortrait, liveSystemPrompt,
+    generatePlan, evaluateAnswer, finalReport, testKey, isOnline, AIError, detectProxy, mode, pickModel, readDocument, proxyBase, generatePortrait, liveSystemPrompt, evaluateMany,
     // Accès direct au moteur hors ligne (utilisé en secours si l'API échoue)
     __offlinePlan: (setup) => offline.generatePlan(setup),
     __offlineEval: (setup, turn, allowFollowUp) => offline.evaluateAnswer(setup, turn, allowFollowUp),

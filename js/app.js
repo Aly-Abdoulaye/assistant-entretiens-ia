@@ -330,7 +330,7 @@
       state.plan.source = IP.ai.isOnline() ? "ia" : "offline";
     } catch (err) {
       console.error(err);
-      toast(`IA indisponible (${err.message}). Passage en mode hors ligne.`, "warning");
+      toast(err.code === "RATE_LIMIT" ? `${err.message}. L'entretien continue en mode hors ligne (questions types). Réessayez demain ou ajoutez votre propre clé dans ⚙️ Paramètres.` : `IA indisponible (${err.message}). Passage en mode hors ligne.`, "warning");
       state.plan = await IP.ai.__offlinePlan(state.setup);
       state.plan.source = "offline";
     } finally {
@@ -764,17 +764,25 @@
   }
 
   async function rtEvaluate(turns) {
-    const out = [];
-    for (let i = 0; i < turns.length; i++) {
-      $("#analyzing-step").textContent = `Analyse de vos réponses (${i + 1}/${turns.length})…`;
-      const t = turns[i];
-      try { t.evaluation = await IP.ai.evaluateAnswer(state.setup, t, out, false); }
-      catch (err) { t.evaluation = await IP.ai.__offlineEval(state.setup, t, false); t.evaluation.offline = true; }
-      t.evaluation.followUp = "";
-      out.push(t);
+    $("#analyzing-step").textContent = `Analyse de vos ${turns.length} réponses…`;
+    try {
+      const evs = await IP.ai.evaluateMany(state.setup, turns);
+      turns.forEach((t, i) => { t.evaluation = evs[i]; });
+      return turns;
+    } catch (err) {
+      console.warn("Évaluation groupée impossible :", err.message);
+      if (err.code === "RATE_LIMIT") toast(`${err.message} : évaluation simplifiée utilisée.`, "warning");
     }
-    return out;
+    for (const t of turns) {
+      try {
+        if (!t.evaluation) t.evaluation = await IP.ai.__offlineEval(state.setup, t, false);
+      } catch (_) {}
+      t.evaluation.offline = true;
+      t.evaluation.followUp = "";
+    }
+    return turns;
   }
+
 
   function startTimer() {
     clearInterval(state.live.timer);
