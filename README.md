@@ -13,6 +13,9 @@ InterviewPro est une **application web** qui fait passer au candidat un entretie
 | **Tous les domaines** | Informatique, commerce, finance, marketing, RH, santé, ingénierie, droit, éducation, logistique, hôtellerie… et « Autre domaine » libre |
 | **Personnalisation** | Poste, entreprise, niveau (stage → direction), type d'entretien (mixte, RH, technique), personnalité du recruteur (bienveillant, professionnel, exigeant), nombre de questions, **offre d'emploi** et **CV** à coller, langue (FR/EN) |
 | **IA (Gemini)** | Génération du plan d'entretien, évaluation de chaque réponse (note /10, points forts, axes d'amélioration, réponse modèle), **questions de relance** adaptées, bilan final avec 5 critères |
+| **Entretien en temps réel** | Conversation **voix à voix** comme un vrai entretien (Gemini Live API) : vous parlez naturellement, le recruteur répond avec sa voix, on peut **lui couper la parole**, transcription en direct des deux voix, le recruteur **voit** le candidat via la webcam |
+| **Avatar humain réaliste** | Visage photoréaliste d'un·e recruteur·se fictif·ve **généré par IA** (Gemini image), animé : respiration, mouvements de tête, **lèvres synchronisées** sur la voix |
+| **Fichiers joints** | Offre d'emploi / appel d'offres et CV à **joindre** (PDF, Word .docx, texte, photo ou PDF scanné lu par l'IA) ou à coller |
 | **Texte** | Réponse écrite, raccourci `Ctrl + Entrée` pour envoyer |
 | **Voix** | Le recruteur **parle** (synthèse vocale) et le candidat **répond à l'oral** (reconnaissance vocale), mode **mains libres** |
 | **Vidéo live** | Webcam du candidat en incrustation façon visioconférence, avatar animé du recruteur, **enregistrement vidéo** de la session à revoir ou télécharger |
@@ -105,6 +108,10 @@ Dans le dépôt GitHub : **Settings → Pages → Source : Deploy from a branch 
 |---|---|
 | Interface | HTML5, CSS3 (glassmorphism, animations, responsive), JavaScript ES2020 sans framework |
 | IA | API **Google Gemini** (`generateContent`, sortie JSON structurée via `responseSchema`) |
+| Temps réel | **Gemini Live API** (WebSocket, audio PCM 16 kHz → 24 kHz, `AudioWorklet`), jetons temporaires créés par le serveur |
+| Avatar | Modèle d'image Gemini + animation `canvas` pilotée par le volume de la voix (`AnalyserNode`) |
+| Fichiers | `pdf.js` (PDF), `mammoth.js` (Word), lecture IA pour les images |
+| Serveur | Fonctions serverless **Vercel** (`api/`) : relais IA, jetons temps réel, avatar ; la clé reste secrète |
 | Voix du recruteur | Web Speech API : `speechSynthesis` |
 | Réponse orale | Web Speech API : `SpeechRecognition` (Chrome, Edge) |
 | Vidéo live | `getUserMedia` + `MediaRecorder` |
@@ -123,9 +130,14 @@ assistant-entretiens-ia/
 │   ├── storage.js      # localStorage + IndexedDB
 │   ├── ai.js           # Client Gemini, prompts, schémas JSON, moteur hors ligne
 │   ├── media.js        # Synthèse vocale, reconnaissance vocale, webcam, enregistrement
+│   ├── live.js         # Entretien voix à voix en temps réel (Gemini Live, WebSocket)
+│   ├── avatar.js       # Avatar humain généré par IA et animation des lèvres
+│   ├── files.js        # Import de CV / offre (PDF, Word, texte, image)
+│   ├── vendor/         # pdf.js et mammoth.js (licences incluses)
 │   ├── analytics.js    # Indicateurs d'une session et statistiques globales
 │   ├── charts.js       # Graphiques SVG
 │   └── app.js          # Contrôleur : navigation, déroulé de l'entretien, rendu
+├── api/                # Fonctions serveur Vercel : gemini.js, live-token.js, avatar.js
 ├── docs/conception.md  # Dossier de conception (cas d'utilisation, diagrammes UML, contraintes)
 └── assets/favicon.svg
 ```

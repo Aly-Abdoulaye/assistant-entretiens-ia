@@ -37,7 +37,7 @@ function bestModel(list) {
   const stable = list.filter((n) => !/preview|exp/.test(n)).sort((a, b) => v(b) - v(a));
   return stable.find((n) => /flash/.test(n) && !/lite/.test(n)) || stable[0] || list[0] || null;
 }
-const MAX_BODY_BYTES = 60 * 1024;
+const MAX_BODY_BYTES = 4 * 1024 * 1024; // documents joints (PDF scanné, photo de CV)
 
 // Limite d'usage par adresse IP (en mémoire, par instance du serveur).
 const RATE_LIMIT = Number(process.env.RATE_LIMIT || 60);            // requêtes...

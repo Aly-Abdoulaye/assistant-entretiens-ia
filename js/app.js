@@ -163,6 +163,42 @@
     selectOne("type", state.setup.type);
     selectOne("style", state.setup.style);
     selectOne("level", state.setup.level);
+    /* Joindre un fichier (CV, offre) : clic ou glisser-déposer */
+    $$(".dropzone").forEach((dz) => {
+      const input = dz.querySelector("input[type=file]");
+      const target = $("#" + dz.dataset.target);
+      input.accept = IP.files.ACCEPT;
+      const handle = async (file) => {
+        if (!file) return;
+        const label = dz.querySelector(".dz-file");
+        dz.classList.add("loading");
+        dz.classList.remove("done", "error");
+        label.classList.remove("hidden");
+        label.textContent = "⏳ " + file.name;
+        try {
+          const text = await IP.files.extract(file, (msg) => { label.textContent = "⏳ " + msg; });
+          target.value = text;
+          target.dispatchEvent(new Event("input"));
+          dz.classList.add("done");
+          label.textContent = `✅ ${file.name} · ${text.split(/\s+/).length} mots importés`;
+          toast("Fichier importé : vous pouvez relire et corriger le texte.", "success");
+        } catch (err) {
+          console.warn(err);
+          dz.classList.add("error");
+          label.textContent = "⚠️ " + err.message;
+          toast(err.message, "error");
+        } finally {
+          dz.classList.remove("loading");
+          input.value = "";
+        }
+      };
+      dz.addEventListener("click", (e) => { if (e.target !== input) input.click(); });
+      dz.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); input.click(); } });
+      input.addEventListener("change", () => handle(input.files[0]));
+      ["dragenter", "dragover"].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.add("drag"); }));
+      ["dragleave", "drop"].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.remove("drag"); }));
+      dz.addEventListener("drop", (e) => handle(e.dataTransfer.files[0]));
+    });
     ["#role", "#company", "#custom-domain", "#count", "#language", "#job-offer", "#cv"].forEach((sel) => $(sel).addEventListener("input", () => { readSetup(); renderSummary(); }));
   }
 
@@ -334,6 +370,29 @@
     stt.querySelector("em").textContent = IP.stt.supported ? "Disponible" : "Non supportée (Chrome/Edge)";
     stt.className = "device " + (IP.stt.supported ? "ok" : "ko");
     if (!IP.stt.supported) { $("#opt-handsfree").checked = false; $("#opt-handsfree").disabled = true; }
+    const rtOk = IP.live.available() && p.source === "ia";
+    $("#opt-realtime").checked = rtOk && st.realtime !== false;
+    $("#opt-realtime").disabled = !rtOk;
+    $("#realtime-row").title = rtOk ? "" : (IP.live.supported() ? "Disponible uniquement avec l'IA" : "Navigateur non compatible (utilisez Chrome, Edge ou Firefox récent)");
+    syncRealtimeOptions();
+    ensureAvatar();
+  }
+
+  function syncRealtimeOptions() {
+    const rt = $("#opt-realtime").checked;
+    // En temps réel, la conversation est naturelle : pas de dictée ni de retour après chaque réponse.
+    ["handsfree", "feedback", "followups"].forEach((id) => $(`#opt-${id}`).closest(".switch-row").classList.toggle("hidden", rt));
+  }
+  $("#opt-realtime").addEventListener("change", (e) => { IP.storage.saveSettings({ realtime: e.target.checked }); syncRealtimeOptions(); });
+
+  /* Génère le visage du recruteur en arrière-plan la première fois */
+  let avatarPromise = null;
+  function ensureAvatar() {
+    if (IP.avatar.has() || avatarPromise || !IP.ai.isOnline() || IP.storage.getSettings().avatarDisabled) return;
+    avatarPromise = IP.avatar.generate(IP.storage.getSettings().recruiterGender || "femme")
+      .then(() => toast("Le visage de votre recruteur est prêt ✨", "success"))
+      .catch((err) => console.warn("Avatar :", err.message))
+      .finally(() => { avatarPromise = null; });
   }
 
   $("#plan-reveal").addEventListener("change", renderPlan);
@@ -481,7 +540,8 @@
       record: $("#opt-record").checked,
       handsFree: $("#opt-handsfree").checked && IP.stt.supported,
       feedback: $("#opt-feedback").checked,
-      followUps: $("#opt-followups").checked
+      followUps: $("#opt-followups").checked,
+      realtime: $("#opt-realtime").checked && IP.live.available() && state.plan.source === "ia"
     };
     state.session = {
       id: uid(), date: Date.now(),
@@ -497,8 +557,9 @@
     $("#answer").value = "";
     updateCount();
     $("#call-role").textContent = state.session.roleTitle;
-    $("#recruiter-name").textContent = `${st.recruiterName || "Alex"} · Recruteur${state.setup.company ? " · " + state.setup.company : ""}`;
+    $("#recruiter-name").textContent = `${st.recruiterName || "Alex"} · ${st.recruiterGender === "homme" ? "Recruteur" : "Recruteuse"}${state.setup.company ? " · " + state.setup.company : ""}`;
     $("#mode-label").textContent = state.plan.source === "ia" ? `IA · ${st.model}` : "Mode hors ligne";
+    document.body.classList.toggle("rt-mode", opts.realtime);
     $("#q-hint").classList.add("hidden");
     $("#pause-overlay").classList.add("hidden");
     $("#ctrl-pause").classList.remove("on");
@@ -511,11 +572,208 @@
     else updateCameraUI();
 
     updateProgress();
+    if (opts.realtime) { startRealtime(); return; }
+    startClassicIntro();
+  }
+
+  async function startClassicIntro() {
+    if (!state.live) return;
     const intro = state.plan.intro || "Bonjour et bienvenue, commençons l'entretien.";
     addAI(intro);
     await say(intro);
     if (!state.live || state.live.finished || state.live.paused) return;
     askQuestion(currentQuestion());
+  }
+
+  /* ============================================================
+     ENTRETIEN EN TEMPS RÉEL (voix à voix, Gemini Live)
+     ============================================================ */
+  async function startRealtime() {
+    const L = state.live;
+    const st = IP.storage.getSettings();
+    L.rt = { session: null, utter: [], aiBuf: "", userBuf: "", aiEl: null, userEl: null, q: 0, frameTimer: 0, ending: false, userStart: 0 };
+    $("#mode-label").innerHTML = `<span class="live-badge">TEMPS RÉEL</span>`;
+    $("#q-category").textContent = "Conversation en temps réel";
+    $("#q-text").textContent = "Connexion au recruteur…";
+    $("#btn-send .btn-label").textContent = "Envoyer le texte";
+    setRecruiter("thinking", "Connexion à l'appel…");
+    try {
+      const session = await IP.live.start({
+        system: IP.ai.liveSystemPrompt(state.setup, state.plan),
+        gender: st.recruiterGender || "femme",
+        onEvent: onRealtimeEvent
+      });
+      if (!state.live || state.live !== L || L.finished) { session.stop(); return; }
+      L.rt.session = session;
+      IP.avatar.setLevelSource(() => session.outLevel());
+      startRtMeter();
+      $("#q-text").textContent = "Parlez naturellement : le recruteur vous entend en continu. Vous pouvez lui couper la parole.";
+      session.sendText("(Le candidat vient de rejoindre l'appel vidéo. Présente-toi et commence l'entretien.)");
+      if (IP.camera.isOn()) startFrames();
+    } catch (err) {
+      console.error(err);
+      toast(`Temps réel indisponible (${err.message}). Passage en mode classique.`, "warning");
+      L.opts.realtime = false;
+      L.rt = null;
+      document.body.classList.remove("rt-mode");
+      $("#mode-label").textContent = `IA · ${st.model}`;
+      startClassicIntro();
+    }
+  }
+
+  function rtFlush(role) {
+    const R = state.live && state.live.rt;
+    if (!R) return;
+    if (role === "ai" && R.aiBuf.trim()) {
+      R.utter.push({ role: "ai", text: R.aiBuf.trim(), q: R.q });
+      if (R.aiEl) R.aiEl.classList.remove("live-partial");
+      R.aiBuf = ""; R.aiEl = null;
+    }
+    if (role === "user" && R.userBuf.trim()) {
+      R.utter.push({ role: "user", text: R.userBuf.trim(), q: R.q, sec: Math.round((Date.now() - (R.userStart || Date.now())) / 1000) });
+      if (R.userEl) R.userEl.classList.remove("live-partial");
+      R.userBuf = ""; R.userEl = null; R.userStart = 0;
+    }
+  }
+
+  function onRealtimeEvent(ev) {
+    const L = state.live;
+    if (!L || !L.rt || L.finished) return;
+    const R = L.rt;
+    const name = IP.storage.getSettings().recruiterName || "Alex";
+    switch (ev.type) {
+      case "ai-text":
+        rtFlush("user");
+        R.aiBuf += ev.text;
+        if (!R.aiEl) { R.aiEl = addMessage("ai", `<b>${esc(name)}</b><span></span>`); R.aiEl.classList.add("live-partial"); }
+        R.aiEl.querySelector("span").textContent = R.aiBuf.trim();
+        $("#transcript").scrollTop = $("#transcript").scrollHeight;
+        break;
+      case "user-text":
+        rtFlush("ai");
+        if (!R.userStart) R.userStart = Date.now();
+        R.userBuf += ev.text;
+        if (!R.userEl) { R.userEl = addMessage("user", `<b>Vous · à l'oral</b><span></span>`); R.userEl.classList.add("live-partial"); }
+        R.userEl.querySelector("span").textContent = R.userBuf.trim();
+        $("#transcript").scrollTop = $("#transcript").scrollHeight;
+        break;
+      case "ai-turn-end":
+        rtFlush("ai");
+        if (R.ending) setTimeout(() => finishInterview(), 600);
+        break;
+      case "interrupted":
+        rtFlush("ai");
+        break;
+      case "speaking":
+        if (!L.paused) setRecruiter(ev.on ? "speaking" : "listening", ev.on ? null : `${name} vous écoute… parlez quand vous voulez`);
+        if (!ev.on && R.ending) setTimeout(() => finishInterview(), 600);
+        break;
+      case "tool":
+        if (ev.name === "set_question") {
+          const i = Math.max(0, Math.min(state.plan.questions.length - 1, (Number(ev.args.index) || 1) - 1));
+          R.q = i; L.qIndex = i;
+          updateProgress();
+          const q = state.plan.questions[i];
+          $("#q-category").textContent = q.category;
+          $("#q-text").textContent = q.question;
+          $("#q-hint").textContent = "💡 " + (q.tip || "Structurez votre réponse : contexte, action, résultat.");
+        } else if (ev.name === "end_interview") {
+          R.ending = true;
+          if (!R.session.isSpeaking()) setTimeout(() => finishInterview(), 1500);
+          setTimeout(() => finishInterview(), 15000);
+        }
+        break;
+      case "warning":
+        toast(ev.message, "warning");
+        break;
+      case "close":
+        if (!L.finished) {
+          if (ev.reason) toast(`Appel terminé : ${ev.reason}`, "warning");
+          R.session = null;
+          finishInterview();
+        }
+        break;
+    }
+  }
+
+  /* Le recruteur « voit » le candidat : une image de la webcam toutes les 4 s */
+  function startFrames() {
+    const R = state.live && state.live.rt;
+    if (!R || R.frameTimer) return;
+    const c = document.createElement("canvas");
+    R.frameTimer = setInterval(() => {
+      const v = $("#webcam");
+      if (!R.session || !IP.camera.isOn() || !v.videoWidth || state.live?.paused) return;
+      const w = 320, h = Math.round(320 * v.videoHeight / v.videoWidth);
+      c.width = w; c.height = h;
+      c.getContext("2d").drawImage(v, 0, 0, w, h);
+      R.session.sendVideoFrame(c.toDataURL("image/jpeg", 0.6).split(",")[1]);
+    }, 4000);
+  }
+
+  /* Vumètre du candidat en temps réel (anneau vert autour de la vignette) */
+  function startRtMeter() {
+    const R = state.live.rt;
+    const tick = () => {
+      if (!state.live || state.live.rt !== R || !R.session) return;
+      const lvl = R.session.inLevel();
+      $("#pip").classList.toggle("speaking-user", lvl > 0.12);
+      const wrap = $("#recruiter .orb-wrap");
+      if (wrap) wrap.style.setProperty("--lvl", R.session.isSpeaking() ? R.session.outLevel().toFixed(2) : lvl.toFixed(2));
+      R.meterRaf = requestAnimationFrame(tick);
+    };
+    tick();
+  }
+
+  function stopRealtime() {
+    const R = state.live && state.live.rt;
+    if (!R) return;
+    clearInterval(R.frameTimer);
+    cancelAnimationFrame(R.meterRaf);
+    rtFlush("ai"); rtFlush("user");
+    if (R.session) { R.session.stop(); R.session = null; }
+    IP.avatar.setLevelSource(null);
+    $("#pip").classList.remove("speaking-user");
+  }
+
+  /* Transforme la conversation en questions / réponses évaluables */
+  function rtBuildTurns(R) {
+    // 1. Fusion des prises de parole consécutives d'une même personne
+    const merged = [];
+    R.utter.forEach((u) => {
+      const last = merged[merged.length - 1];
+      if (last && last.role === u.role) { last.text += " " + u.text; last.sec = (last.sec || 0) + (u.sec || 0); if (u.role === "ai") last.q = u.q; }
+      else merged.push({ ...u });
+    });
+    // 2. Chaque réponse du candidat est associée à ce que le recruteur vient de dire
+    const turns = [];
+    let prevQ = -1;
+    merged.forEach((u, i) => {
+      if (u.role !== "user" || !u.text.trim()) return;
+      const ai = merged[i - 1] && merged[i - 1].role === "ai" ? merged[i - 1] : null;
+      const qi = ai ? ai.q : u.q;
+      const q = state.plan.questions[qi] || {};
+      turns.push({
+        category: q.category || "Échange", question: ai ? ai.text : "(début de l'appel)", tip: q.tip || "", keyPoints: q.keyPoints || [],
+        isFollowUp: qi === prevQ, answer: u.text.trim(), mode: "voice",
+        speakingSec: Math.round(IP.analytics.wordCount(u.text) / 2.3), responseSec: u.sec || 0, hintUsed: false
+      });
+      prevQ = qi;
+    });
+    return turns;
+  }
+
+  async function rtEvaluate(turns) {
+    const out = [];
+    for (let i = 0; i < turns.length; i++) {
+      $("#analyzing-step").textContent = `Analyse de vos réponses (${i + 1}/${turns.length})…`;
+      const t = turns[i];
+      try { t.evaluation = await IP.ai.evaluateAnswer(state.setup, t, out, false); }
+      catch (err) { t.evaluation = await IP.ai.__offlineEval(state.setup, t, false); t.evaluation.offline = true; }
+      t.evaluation.followUp = "";
+      out.push(t);
+    }
+    return out;
   }
 
   function startTimer() {
@@ -556,8 +814,8 @@
 
   function say(text) {
     return IP.tts.speak(text, state.setup.language, {
-      onStart: () => setRecruiter("speaking"),
-      onEnd: () => state.live && !state.live.finished && !IP.stt.isListening() && setRecruiter("idle")
+      onStart: () => { setRecruiter("speaking"); IP.avatar.setSynthetic(true); },
+      onEnd: () => { IP.avatar.setSynthetic(false); if (state.live && !state.live.finished && !IP.stt.isListening()) setRecruiter("idle"); }
     });
   }
 
@@ -643,6 +901,15 @@
   }
 
   $("#btn-mic").addEventListener("click", () => {
+    const R = state.live && state.live.rt;
+    if (R && R.session) {
+      R.muted = !R.muted;
+      R.session.setMuted(R.muted);
+      $("#btn-mic").classList.toggle("active", !R.muted);
+      $("#btn-mic").setAttribute("aria-pressed", !R.muted);
+      toast(R.muted ? "Micro coupé : le recruteur ne vous entend plus." : "Micro réactivé.", "info");
+      return;
+    }
     if (IP.stt.isListening()) IP.stt.stop();
     else startListening();
   });
@@ -663,6 +930,7 @@
     updateCameraUI();
   });
   $("#ctrl-voice").addEventListener("click", () => {
+    if (state.live && state.live.rt) { toast("En temps réel, la voix du recruteur fait partie de la conversation.", "info"); return; }
     const on = !IP.tts.isEnabled();
     IP.tts.setEnabled(on);
     $("#ctrl-voice").classList.toggle("off", !on);
@@ -671,6 +939,7 @@
   });
   $("#ctrl-repeat").addEventListener("click", () => {
     if (!state.live || state.live.busy || state.live.paused) return;
+    if (state.live.rt) { state.live.rt.session?.sendText("(Le candidat demande de répéter ou reformuler ta dernière question.)"); return; }
     IP.stt.stop();
     say(currentQuestion().question);
   });
@@ -688,6 +957,12 @@
     L.paused = pause;
     $("#pause-overlay").classList.toggle("hidden", !pause);
     $("#ctrl-pause").classList.toggle("on", pause);
+    if (L.rt) {
+      L.rt.session?.setPaused(pause);
+      if (pause) { L.pausedAt = Date.now(); setRecruiter("idle", "Entretien en pause"); $("#btn-resume").focus(); }
+      else { setRecruiter("listening"); L.rt.session?.sendText("(Le candidat revient de sa pause. Reprends l'entretien là où vous en étiez.)"); }
+      return;
+    }
     if (pause) {
       IP.stt.stop(); IP.tts.stop();
       L.pausedAt = Date.now();
@@ -704,6 +979,13 @@
 
   $("#ctrl-end").addEventListener("click", async () => {
     if (!state.live || state.live.finished) return;
+    if (state.live.rt) {
+      const said = state.live.rt.utter.some((u) => u.role === "user") || state.live.rt.userBuf.trim();
+      const ok = await confirm("Terminer l'entretien ?", said ? "Le bilan sera calculé sur la conversation jusqu'ici." : "Vous n'avez encore rien dit : rien ne sera enregistré.", said ? "Terminer et voir mon bilan" : "Quitter");
+      if (!ok) return;
+      if (said) finishInterview(); else { abortInterview(); renderHome(); show("home"); }
+      return;
+    }
     const answered = state.session.turns.filter((t) => t.answer).length;
     if (!answered) {
       const ok = await confirm("Quitter l'entretien ?", "Vous n'avez répondu à aucune question : rien ne sera enregistré. Vous pourrez recommencer quand vous voulez.", "Quitter");
@@ -730,6 +1012,19 @@
   async function submitAnswer(skip) {
     skip = skip === true;
     const L = state.live;
+    if (L && L.rt) {
+      if (!L.rt.session) return;
+      if (skip) { L.rt.session.sendText("(Le candidat préfère passer cette question. Passe à la suivante.)"); return; }
+      const t = $("#answer").value.trim();
+      if (!t) { toast("En temps réel, parlez simplement : le recruteur vous entend. Le texte sert si vous préférez écrire.", "info"); return; }
+      rtFlush("ai");
+      L.rt.userBuf = t; L.rt.userStart = Date.now();
+      L.rt.userEl = addMessage("user", `<b>Vous · par écrit</b><span>${esc(t)}</span>`);
+      rtFlush("user");
+      L.rt.session.sendText(t);
+      $("#answer").value = ""; updateCount();
+      return;
+    }
     if (!L || L.busy || L.finished || L.paused) return;
     const text = $("#answer").value.trim();
     if (!skip && !text) { toast("Votre réponse est vide. Écrivez ou dictez-la, ou cliquez sur « Passer ».", "warning"); return; }
@@ -801,11 +1096,14 @@
   function stopLiveMedia() {
     IP.stt.stop();
     IP.tts.stop();
+    IP.avatar.setSynthetic(false);
+    document.body.classList.remove("rt-mode");
     stopMeter();
     if (state.live) clearInterval(state.live.timer);
   }
 
   function abortInterview() {
+    stopRealtime();
     stopLiveMedia();
     IP.camera.stopRecording().finally(() => IP.camera.stop());
     $("#webcam").srcObject = null;
@@ -817,6 +1115,8 @@
   async function finishInterview(lastReaction) {
     const L = state.live;
     if (!L || L.finished) return;
+    const R = L.rt;
+    if (R) stopRealtime();
     L.finished = true;
     stopLiveMedia();
     if (lastReaction) addAI(lastReaction);
@@ -829,6 +1129,18 @@
     $("#analyzing-step").textContent = state.session.source === "ia" ? "Le recruteur rédige votre bilan personnalisé…" : "Calcul de votre bilan…";
 
     const s = state.session;
+    if (R) {
+      s.realtime = true;
+      s.turns = await rtEvaluate(rtBuildTurns(R));
+      $("#analyzing-step").textContent = "Le recruteur rédige votre bilan personnalisé…";
+      if (!s.turns.length) {
+        toast("Aucune réponse n'a été entendue : rien n'a été enregistré.", "warning");
+        IP.camera.stop();
+        state.live = null;
+        renderHome(); show("home");
+        return;
+      }
+    }
     s.metrics = IP.analytics.sessionMetrics(s.turns, L.seconds, s.setup.language);
     try {
       s.report = s.source === "ia" ? await IP.ai.finalReport(s.setup, s.turns, s.metrics) : await IP.ai.__offlineReport(s.setup, s.turns, s.metrics);
@@ -1161,9 +1473,41 @@
     $("#font-val").textContent = `${Math.round((st.fontScale || 1) * 100)} %`;
     $("#set-motion").checked = !!st.reduceMotion;
     $("#key-status").textContent = "";
+    $("#set-gender").value = st.recruiterGender || "femme";
+    updateAvatarPreview();
     fillVoices();
     $("#settings").showModal();
   }
+
+  /* ---------- Visage du recruteur ---------- */
+  function updateAvatarPreview() {
+    const a = IP.avatar.get();
+    $("#avatar-preview").classList.toggle("hidden", !a);
+    $("#avatar-empty").classList.toggle("hidden", !!a);
+    if (a) $("#avatar-preview").src = a.dataUrl;
+  }
+  document.addEventListener("avatar:change", updateAvatarPreview);
+  $("#set-gender").addEventListener("change", (e) => IP.storage.saveSettings({ recruiterGender: e.target.value }));
+  $("#btn-gen-avatar").addEventListener("click", async () => {
+    const btn = $("#btn-gen-avatar");
+    const gender = $("#set-gender").value;
+    IP.storage.saveSettings({ recruiterGender: gender, avatarDisabled: false });
+    setBusy(btn, true, "Création du visage…");
+    $("#avatar-status").textContent = "L'IA crée un portrait photoréaliste (10 à 30 secondes)…";
+    try {
+      await IP.avatar.generate(gender);
+      $("#avatar-status").textContent = "✅ Nouveau visage prêt. Il apparaîtra pendant l'entretien.";
+    } catch (err) {
+      $("#avatar-status").textContent = "⚠️ " + err.message;
+    } finally { setBusy(btn, false); }
+  });
+  $("#btn-clear-avatar").addEventListener("click", () => {
+    IP.avatar.clear();
+    IP.storage.saveSettings({ avatarDisabled: true });
+    $("#avatar-status").textContent = "L'orbe IA sera utilisé comme recruteur.";
+  });
+  IP.avatar.mount($("#avatar-canvas"));
+  IP.avatar.mount($("#avatar-canvas-home"));
 
   $("#btn-settings").addEventListener("click", openSettings);
   $("#set-rate").addEventListener("input", (e) => ($("#rate-val").textContent = `×${Number(e.target.value).toFixed(2)}`));

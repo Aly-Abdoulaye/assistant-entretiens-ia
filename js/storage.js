@@ -21,7 +21,9 @@ IP.storage = (() => {
     userName: "",
     theme: "",
     fontScale: 1,
-    reduceMotion: false
+    reduceMotion: false,
+    recruiterGender: "femme",
+    realtime: true
   };
 
   function readJSON(key, fallback) {

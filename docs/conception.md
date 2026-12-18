@@ -327,6 +327,8 @@ Durée, temps de réponse, mots par réponse, débit oral (mots par minute de pa
 ### 10.3 Contraintes non fonctionnelles
 - **Ergonomie** : interface en français, responsive (ordinateur, tablette, mobile), retours visuels (toasts, états de l'avatar).
 - **Performance** : aucune dépendance lourde, graphiques en SVG natif.
+- **Temps réel** : l'entretien vocal passe par la Gemini Live API. Le serveur crée un jeton temporaire (quelques minutes, 2 utilisations) verrouillé sur la configuration de l'entretien ; le navigateur se connecte en WebSocket avec ce jeton, jamais avec la clé.
+- **Avatar** : portrait photoréaliste d'une personne fictive généré par IA ; la bouche est localisée par l'IA puis animée en canvas selon le volume de la voix (pas de vidéo générée, pour rester gratuit et instantané).
 - **Sécurité** : échappement systématique des contenus générés par l'IA avant affichage (protection XSS), clé API de l'application gardée côté serveur dans un relais (`api/gemini.js`, variable d'environnement), jamais dans le code client ; relais protégé par une limite de requêtes par IP, une liste blanche de modèles et un contrôle des origines ; clé personnelle optionnelle envoyée dans l'en-tête `x-goog-api-key` et jamais dans l'URL.
 - **Confidentialité** : aucune donnée sur un serveur tiers hormis le texte transmis à Gemini ; la vidéo reste sur l'appareil.
 - **Portabilité** : application statique, sans installation, hébergeable gratuitement.

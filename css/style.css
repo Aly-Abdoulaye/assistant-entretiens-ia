@@ -834,3 +834,73 @@ input[type="range"] { accent-color: var(--primary); width: 100%; }
   .orb-wrap { width: 230px; height: 230px; }
   .hero-orb { display: none; }
 }
+
+/* ---------- Joindre un fichier ---------- */
+.dropzone {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  padding: 14px 16px; margin-bottom: 8px; cursor: pointer;
+  border: 1.5px dashed var(--border-strong, rgba(167,139,250,.45)); border-radius: 14px;
+  background: color-mix(in srgb, var(--primary) 6%, transparent);
+  transition: border-color .2s, background .2s, box-shadow .2s;
+}
+.dropzone:hover, .dropzone:focus-visible, .dropzone.drag {
+  border-color: var(--primary); outline: none;
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--primary) 15%, transparent);
+}
+.dropzone .dz-icon { font-size: 1.6rem; }
+.dropzone .dz-text { font-size: .9rem; line-height: 1.35; color: var(--text-2, var(--muted)); }
+.dropzone .dz-text strong { color: var(--text); }
+.dropzone .dz-file { flex-basis: 100%; font-size: .85rem; font-weight: 600; }
+.dropzone.done { border-style: solid; border-color: var(--good); }
+.dropzone.error { border-color: var(--bad); }
+.dropzone.loading { opacity: .8; cursor: progress; }
+
+/* ---------- Avatar humain réaliste (portrait IA animé) ---------- */
+.avatar-frame { display: none; position: relative; width: min(340px, 70vw); aspect-ratio: 1; border-radius: 32px; }
+html.has-avatar .avatar-frame { display: block; }
+html.has-avatar .recruiter .orb-wrap, html.has-avatar .hero-orb .orb-wrap { display: none; }
+.avatar-canvas {
+  width: 100%; height: 100%; display: block; border-radius: inherit; position: relative; z-index: 1;
+  box-shadow: 0 30px 80px -20px rgba(0,0,0,.7), 0 0 0 1px rgba(255,255,255,.08);
+  background: #0c0d1c;
+}
+.avatar-ring {
+  position: absolute; inset: -3px; border-radius: 35px; z-index: 0;
+  background: conic-gradient(from var(--ang, 0deg), #8b5cf6, #22d3ee, #f472b6, #8b5cf6);
+  opacity: .35; filter: blur(.5px); transition: opacity .3s;
+}
+.avatar-ring::after { content: ""; position: absolute; inset: -18px; border-radius: 50px; background: inherit; filter: blur(30px); opacity: .45; }
+@property --ang { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+@keyframes ang { to { --ang: 360deg; } }
+.recruiter.speaking .avatar-ring { opacity: 1; animation: ang 3s linear infinite; }
+.recruiter.listening .avatar-ring { opacity: .8; background: conic-gradient(from var(--ang, 0deg), #10b981, #22d3ee, #10b981); animation: ang 5s linear infinite; }
+.recruiter.thinking .avatar-ring { opacity: .9; background: conic-gradient(from var(--ang, 0deg), #f472b6, #a78bfa, #f472b6); animation: ang 1.2s linear infinite; }
+.avatar-wave { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 2; display: flex; gap: 4px; align-items: flex-end; height: 22px; padding: 6px 10px; border-radius: 999px; background: rgba(5,6,13,.55); backdrop-filter: blur(8px); opacity: 0; transition: opacity .2s; }
+.avatar-wave i { width: 4px; height: 6px; border-radius: 3px; background: linear-gradient(#22d3ee, #a78bfa); }
+.recruiter.speaking .avatar-wave { opacity: 1; }
+.recruiter.speaking .avatar-wave i { animation: wave .55s ease-in-out infinite; }
+.recruiter.speaking .avatar-wave i:nth-child(2) { animation-delay: .12s; }
+.recruiter.speaking .avatar-wave i:nth-child(3) { animation-delay: .24s; }
+.recruiter.speaking .avatar-wave i:nth-child(4) { animation-delay: .08s; }
+.recruiter.speaking .avatar-wave i:nth-child(5) { animation-delay: .18s; }
+.hero-orb .avatar-frame.small { width: 300px; border-radius: 28px; margin: 40px auto 0; animation: floaty 6s ease-in-out infinite; }
+.hero-orb .avatar-frame.small .avatar-ring { opacity: .9; animation: ang 6s linear infinite; }
+@keyframes floaty { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
+html.reduce-motion .avatar-ring, html.reduce-motion .hero-orb .avatar-frame.small { animation: none !important; }
+
+/* Réglages : aperçu du visage */
+.avatar-settings { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; }
+.avatar-preview { width: 112px; height: 112px; border-radius: 22px; overflow: hidden; flex: none; display: grid; place-items: center; text-align: center; font-size: 2rem; background: color-mix(in srgb, var(--primary) 12%, transparent); border: 1px solid var(--border); }
+.avatar-preview img { width: 100%; height: 100%; object-fit: cover; }
+.avatar-preview small { font-size: .7rem; color: var(--muted); }
+.avatar-controls { flex: 1; min-width: 220px; display: grid; gap: 10px; }
+.row-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+.realtime-row strong { color: var(--text); }
+.realtime-row { border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); border-radius: 12px; padding: 8px 10px; background: color-mix(in srgb, var(--accent) 7%, transparent); }
+
+/* Mode temps réel : bandeau "en direct" */
+.live-badge { display: inline-flex; align-items: center; gap: 6px; font-size: .75rem; font-weight: 700; letter-spacing: .04em; color: #fff; background: linear-gradient(135deg, #ef4444, #f472b6); padding: 3px 10px; border-radius: 999px; }
+.live-badge::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #fff; animation: pulse-dot 1.2s infinite; }
+@keyframes pulse-dot { 50% { opacity: .3; } }
+.msg.live-partial { opacity: .75; }
