@@ -134,20 +134,21 @@ IP.avatar = (() => {
     ctx.drawImage(im, 0, 0, W, H);
 
     const L = data.landmarks || DEFAULT_LM;
-    const d = smooth * 0.034 * H;
+    const d = Math.pow(smooth, 0.8) * 0.02 * H;
     if (d > 0.6) {
       const mx = L.mouthX * W, my = L.mouthY * H, mw = L.mouthWidth * W;
       // Intérieur de la bouche
-      const rx = mw * 0.4, ry = d / 2 + 0.5;
+      const rx = mw * 0.47, ry = d / 2 + 0.5;
       const g = ctx.createRadialGradient(mx, my + d / 2, 0, mx, my + d / 2, rx);
-      g.addColorStop(0, "rgba(28,6,8,0.96)");
-      g.addColorStop(1, "rgba(70,22,26,0.92)");
+      g.addColorStop(0, "rgba(38,12,12,0.95)");
+      g.addColorStop(0.7, "rgba(72,26,26,0.9)");
+      g.addColorStop(1, "rgba(120,58,55,0.55)");
       ctx.fillStyle = g;
       ctx.beginPath();
       ctx.ellipse(mx, my + d / 2, rx, ry, 0, 0, Math.PI * 2);
       ctx.fill();
-      if (d > 5) {
-        ctx.fillStyle = "rgba(235,228,222,0.55)";
+      if (d > 4) {
+        ctx.fillStyle = "rgba(225,215,205,0.35)";
         ctx.beginPath();
         ctx.ellipse(mx, my + d * 0.18, rx * 0.7, Math.max(1, d * 0.16), 0, 0, Math.PI * 2);
         ctx.fill();
@@ -162,16 +163,19 @@ IP.avatar = (() => {
         const sx = im.naturalWidth / W, sy = im.naturalHeight / H;
         j.drawImage(im, x0 * sx, y0 * sy, jw * sx, jh * sy, 0, 0, jw, jh);
         j.globalCompositeOperation = "destination-in";
-        j.save();
-        j.translate(jw / 2, 0);
-        j.scale(1, (jh * 1.0) / (jw / 2));
-        const m = j.createRadialGradient(0, 0, 0, 0, 0, jw / 2);
-        m.addColorStop(0, "rgba(0,0,0,1)");
-        m.addColorStop(0.6, "rgba(0,0,0,1)");
-        m.addColorStop(1, "rgba(0,0,0,0)");
-        j.fillStyle = m;
-        j.fillRect(-jw / 2, 0, jw, jw / 2);
-        j.restore();
+        // Masque en forme de mâchoire : étroit au niveau des lèvres, plus large au menton, bords flous
+        const cx = jw / 2, lip = mw * 0.36, f = Math.max(2, mw * 0.16);
+        j.filter = `blur(${f.toFixed(1)}px)`;
+        j.fillStyle = "#000";
+        j.beginPath();
+        j.moveTo(cx - lip, -f * 2);
+        j.lineTo(cx + lip, -f * 2);
+        j.bezierCurveTo(cx + lip * 1.15, jh * 0.25, cx + jw * 0.36, jh * 0.45, cx + jw * 0.3, jh * 0.72);
+        j.quadraticCurveTo(cx, jh * 0.98, cx - jw * 0.3, jh * 0.72);
+        j.bezierCurveTo(cx - jw * 0.36, jh * 0.45, cx - lip * 1.15, jh * 0.25, cx - lip, -f * 2);
+        j.closePath();
+        j.fill();
+        j.filter = "none";
         j.globalCompositeOperation = "source-over";
         ctx.drawImage(jaw, x0, y0 + d);
       }
@@ -198,7 +202,6 @@ IP.avatar = (() => {
   function setLevelSource(fn) { levelSource = typeof fn === "function" ? fn : () => 0; }
   function setSynthetic(on) { synthetic = !!on; }
 
-  notify();
   // Premier lancement : visage fourni avec l'application, s'il existe
   if (!data) {
     let st = {};
@@ -209,5 +212,6 @@ IP.avatar = (() => {
     }
   }
 
+  notify();
   return { has, get, clear, generate, mount, setLevelSource, setSynthetic, useBuiltin, builtin, importPhoto };
 })();

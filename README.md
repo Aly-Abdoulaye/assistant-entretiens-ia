@@ -14,7 +14,7 @@ InterviewPro est une **application web** qui fait passer au candidat un entretie
 | **Personnalisation** | Poste, entreprise, niveau (stage → direction), type d'entretien (mixte, RH, technique), personnalité du recruteur (bienveillant, professionnel, exigeant), nombre de questions, **offre d'emploi** et **CV** à coller, langue (FR/EN) |
 | **IA (Gemini)** | Génération du plan d'entretien, évaluation de chaque réponse (note /10, points forts, axes d'amélioration, réponse modèle), **questions de relance** adaptées, bilan final avec 5 critères |
 | **Entretien en temps réel** | Conversation **voix à voix** comme un vrai entretien (Gemini Live API) : vous parlez naturellement, le recruteur répond avec sa voix, on peut **lui couper la parole**, transcription en direct des deux voix, le recruteur **voit** le candidat via la webcam |
-| **Avatar humain réaliste** | Visage photoréaliste d'un·e recruteur·se fictif·ve **généré par IA** (Gemini image), animé : respiration, mouvements de tête, **lèvres synchronisées** sur la voix |
+| **Avatar humain réaliste** | Visages photoréalistes de recruteurs fictifs **générés par IA** (Gemini), fournis avec l'app (`assets/avatars`) ; import d'un autre portrait ou génération par l'API possibles, animé : respiration, mouvements de tête, **lèvres synchronisées** sur la voix |
 | **Fichiers joints** | Offre d'emploi / appel d'offres et CV à **joindre** (PDF, Word .docx, texte, photo ou PDF scanné lu par l'IA) ou à coller |
 | **Texte** | Réponse écrite, raccourci `Ctrl + Entrée` pour envoyer |
 | **Voix** | Le recruteur **parle** (synthèse vocale) et le candidat **répond à l'oral** (reconnaissance vocale), mode **mains libres** |
