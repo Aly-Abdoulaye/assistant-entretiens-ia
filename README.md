@@ -35,6 +35,32 @@ L'interface est **sombre, premium et immersive**, tout en restant pensée pour *
 - **Bilan encourageant** : jauge lumineuse, radar des compétences, comparaison avec la session précédente du même domaine.
 - **Accessibilité** : taille du texte réglable, réduction des animations, navigation au clavier.
 
+## 🔐 IA intégrée (aucune clé à saisir)
+
+L'application fournit l'IA **par défaut** : l'utilisateur n'a rien à configurer.
+La clé Gemini n'est **jamais** dans le code ni dans le navigateur : elle reste sur le serveur,
+dans un petit relais sécurisé (`api/gemini.js`, fonction serverless Vercel).
+
+```
+Navigateur ──▶ /api/gemini (Vercel, clé secrète en variable d'environnement) ──▶ Google Gemini
+```
+
+Protections du relais : liste blanche des modèles, taille des requêtes limitée, nombre de réponses
+limité par adresse IP (60 par heure par défaut), filtrage des origines autorisées, aucune fuite de la clé dans les erreurs.
+Un utilisateur peut toujours coller **sa propre clé** dans ⚙️ Paramètres (elle est alors prioritaire).
+
+### Déployer sur Vercel (gratuit)
+
+1. Créez une clé gratuite sur [Google AI Studio](https://aistudio.google.com/apikey).
+2. Sur [vercel.com](https://vercel.com), connectez-vous avec GitHub puis **Add New → Project** et importez ce dépôt (aucun réglage de build).
+3. Dans **Environment Variables**, ajoutez `GEMINI_API_KEY` = votre clé, puis **Deploy**.
+4. L'application est en ligne sur `https://<nom-du-projet>.vercel.app` avec l'IA déjà active.
+
+Variables optionnelles : `GEMINI_MODEL` (modèle par défaut), `RATE_LIMIT` et `RATE_WINDOW_MIN`
+(limite par IP), `ALLOWED_ORIGINS` (ex. `https://aly-abdoulaye.github.io`).
+Pour que la version **GitHub Pages** utilise aussi l'IA intégrée, renseignez `proxyUrl` dans `js/config.js`
+avec l'adresse `https://<nom-du-projet>.vercel.app/api/gemini`.
+
 ## 🚀 Démarrage rapide
 
 Aucune installation et aucun serveur ne sont nécessaires : c'est une application 100 % front-end (HTML, CSS, JavaScript).

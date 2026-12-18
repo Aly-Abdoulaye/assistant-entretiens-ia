@@ -1119,14 +1119,19 @@
      ============================================================ */
   function refreshBadge() {
     const st = IP.storage.getSettings();
-    $("#ai-status-card").classList.toggle("on", !!st.apiKey);
-    $("#ai-badge").textContent = st.apiKey ? "IA connectée" : "Mode hors ligne";
-    $("#ai-badge-sub").textContent = st.apiKey ? st.model : "Ajoutez une clé pour l'IA";
-    $("#mode-hint").innerHTML = st.apiKey
+    const m = IP.ai.mode();
+    $("#ai-status-card").classList.toggle("on", m !== "offline");
+    $("#ai-badge").textContent = m === "offline" ? "Mode hors ligne" : "IA connectée";
+    $("#ai-badge-sub").textContent = m === "own" ? st.model + " · votre clé" : m === "builtin" ? st.model + " · intégrée" : "IA indisponible";
+    $("#mode-hint").innerHTML = m !== "offline"
       ? `✅ IA activée : questions sur mesure et évaluation détaillée.`
       : `Mode hors ligne : questions types et évaluation simplifiée. <a href="#" id="open-settings-link">Activer l'IA</a>`;
     const link = $("#open-settings-link");
     if (link) link.addEventListener("click", (e) => { e.preventDefault(); openSettings(); });
+    const info = $("#builtin-ai-info");
+    if (info) info.textContent = m === "own" ? "🔑 Vous utilisez votre propre clé (prioritaire sur l'IA intégrée)."
+      : m === "builtin" ? "✅ L'IA intégrée est active : aucune clé n'est nécessaire."
+      : "⚠️ L'IA intégrée n'est pas joignable ici : ajoutez une clé ou utilisez le mode hors ligne.";
   }
   $("#ai-status-card").addEventListener("click", () => openSettings());
 
@@ -1232,6 +1237,7 @@
   renderSetupChoices();
   goStep(1);
   refreshBadge();
+  IP.ai.detectProxy().then(refreshBadge);
   renderHome();
   if (!IP.stt.supported) $("#btn-mic").title = "Dictée vocale non supportée par ce navigateur (utilisez Chrome ou Edge)";
 })();

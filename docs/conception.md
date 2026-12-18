@@ -246,7 +246,7 @@ sequenceDiagram
 ```mermaid
 flowchart TD
     A([Début]) --> B[Configurer domaine, poste, niveau, type, style]
-    B --> C{Clé API configurée ?}
+    B --> C{IA disponible ? (clé perso ou relais intégré)}
     C -- Oui --> D[Générer le plan avec Gemini]
     C -- Non --> E[Plan depuis la banque de questions]
     D -- Erreur --> E
@@ -327,11 +327,11 @@ Durée, temps de réponse, mots par réponse, débit oral (mots par minute de pa
 ### 10.3 Contraintes non fonctionnelles
 - **Ergonomie** : interface en français, responsive (ordinateur, tablette, mobile), retours visuels (toasts, états de l'avatar).
 - **Performance** : aucune dépendance lourde, graphiques en SVG natif.
-- **Sécurité** : échappement systématique des contenus générés par l'IA avant affichage (protection XSS), clé API envoyée dans l'en-tête `x-goog-api-key` et jamais dans l'URL.
+- **Sécurité** : échappement systématique des contenus générés par l'IA avant affichage (protection XSS), clé API de l'application gardée côté serveur dans un relais (`api/gemini.js`, variable d'environnement), jamais dans le code client ; relais protégé par une limite de requêtes par IP, une liste blanche de modèles et un contrôle des origines ; clé personnelle optionnelle envoyée dans l'en-tête `x-goog-api-key` et jamais dans l'URL.
 - **Confidentialité** : aucune donnée sur un serveur tiers hormis le texte transmis à Gemini ; la vidéo reste sur l'appareil.
 - **Portabilité** : application statique, sans installation, hébergeable gratuitement.
 
 ### 10.4 Limites connues et évolutions possibles
-- La clé API est côté client : pour une mise en production publique, il faudrait un petit serveur (proxy) qui garde la clé secrète.
+- L'IA intégrée dépend du quota gratuit de la clé du serveur, partagé entre tous les utilisateurs : la limite par adresse IP évite qu'un seul utilisateur l'épuise.
 - L'analyse vidéo se limite à l'enregistrement ; une évolution serait d'analyser le regard, la posture ou les émotions (MediaPipe, TensorFlow.js).
 - Synchronisation multi-appareils via un compte utilisateur et une base de données.

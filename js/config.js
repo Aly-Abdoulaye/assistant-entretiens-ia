@@ -13,6 +13,11 @@ IP.config = {
     { id: "gemini-2.5-pro", label: "Gemini 2.5 Pro (plus précis, plus lent)" }
   ],
   apiBase: "https://generativelanguage.googleapis.com/v1beta",
+  /* Relais IA intégré (clé cachée côté serveur, voir api/gemini.js).
+     Laisser vide = "/api/gemini" sur le même site (déploiement Vercel).
+     Pour GitHub Pages, mettre l'adresse complète du relais, ex. :
+     "https://assistant-entretiens-ia.vercel.app/api/gemini" */
+  proxyUrl: "",
   storageKeys: {
     settings: "ip.settings.v1",
     sessions: "ip.sessions.v1"

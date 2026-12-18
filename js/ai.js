@@ -13,11 +13,38 @@ IP.ai = (() => {
   /* ---------------------------------------------------------- */
   /* Client Gemini                                               */
   /* ---------------------------------------------------------- */
+  /* ---------- IA intégrée (relais serveur) ---------- */
+  let proxyReady = false;
+  function proxyEndpoint() {
+    if (IP.config.proxyUrl) return IP.config.proxyUrl;
+    // Pas de relais sur file:// ni sur GitHub Pages (site statique) sans adresse explicite.
+    if (!/^https?:$/.test(location.protocol) || /\.github\.io$/.test(location.hostname)) return "";
+    return "/api/gemini";
+  }
+  async function detectProxy() {
+    const url = proxyEndpoint();
+    if (!url) return (proxyReady = false);
+    try {
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), 5000);
+      const res = await fetch(url, { signal: ctrl.signal, cache: "no-store" });
+      clearTimeout(t);
+      const data = res.ok ? await res.json() : null;
+      proxyReady = !!(data && data.ready);
+    } catch (_) { proxyReady = false; }
+    return proxyReady;
+  }
+  function mode() {
+    if (IP.storage.getSettings().apiKey) return "own";
+    return proxyReady ? "builtin" : "offline";
+  }
+
   async function callGemini({ system, prompt, schema, temperature = 0.7 }) {
     const { apiKey, model } = IP.storage.getSettings();
-    if (!apiKey) throw new AIError("Aucune clé API configurée", "NO_KEY");
+    const viaProxy = !apiKey;
+    if (viaProxy && !proxyReady) throw new AIError("Aucune clé API configurée", "NO_KEY");
 
-    const url = `${IP.config.apiBase}/models/${encodeURIComponent(model)}:generateContent`;
+    const url = viaProxy ? proxyEndpoint() : `${IP.config.apiBase}/models/${encodeURIComponent(model)}:generateContent`;
     const payload = {
       systemInstruction: { parts: [{ text: system }] },
       contents: [{ role: "user", parts: [{ text: prompt }] }],
@@ -32,7 +59,11 @@ IP.ai = (() => {
     let lastErr;
     for (let attempt = 0; attempt <= delays.length; attempt++) {
       try {
-        const res = await fetch(url, {
+        const res = await fetch(url, viaProxy ? {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ model, payload })
+        } : {
           method: "POST",
           headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
           body: JSON.stringify(payload)
@@ -40,7 +71,8 @@ IP.ai = (() => {
         if (!res.ok) {
           let detail = "";
           try { detail = (await res.json())?.error?.message || ""; } catch (_) {}
-          if (res.status === 400 && /api key/i.test(detail)) throw new AIError("Clé API invalide", "BAD_KEY");
+          if (viaProxy && res.status === 429 && /limite d'utilisation/i.test(detail)) throw new AIError(detail, "RATE_LIMIT");
+          if (res.status === 400 && /api key/i.test(detail)) throw new AIError(viaProxy ? "IA intégrée indisponible (clé du serveur refusée)" : "Clé API invalide", "BAD_KEY");
           if (res.status === 403) throw new AIError("Accès refusé par l'API (clé ou projet non autorisé)", "BAD_KEY");
           if (res.status === 404) throw new AIError(`Modèle « ${model} » introuvable`, "BAD_MODEL");
           const retryable = res.status === 429 || res.status >= 500;
@@ -54,7 +86,7 @@ IP.ai = (() => {
           return JSON.parse(text);
         }
       } catch (err) {
-        if (err instanceof AIError && ["BAD_KEY", "BAD_MODEL", "NO_KEY"].includes(err.code)) throw err;
+        if (err instanceof AIError && ["BAD_KEY", "BAD_MODEL", "NO_KEY", "RATE_LIMIT"].includes(err.code)) throw err;
         lastErr = err;
       }
       if (attempt < delays.length) await new Promise((r) => setTimeout(r, delays[attempt]));
@@ -73,7 +105,7 @@ IP.ai = (() => {
   }
 
   function isOnline() {
-    return !!IP.storage.getSettings().apiKey;
+    return mode() !== "offline";
   }
 
   /* ---------------------------------------------------------- */
@@ -347,7 +379,7 @@ Rédige le bilan final. Retourne :
   }
 
   return {
-    generatePlan, evaluateAnswer, finalReport, testKey, isOnline, AIError,
+    generatePlan, evaluateAnswer, finalReport, testKey, isOnline, AIError, detectProxy, mode,
     // Accès direct au moteur hors ligne (utilisé en secours si l'API échoue)
     __offlinePlan: (setup) => offline.generatePlan(setup),
     __offlineEval: (setup, turn, allowFollowUp) => offline.evaluateAnswer(setup, turn, allowFollowUp),

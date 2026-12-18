@@ -499,9 +499,10 @@
 
       <fieldset>
         <legend>Intelligence artificielle (Google Gemini)</legend>
-        <p class="muted small">Créez une clé gratuite sur <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a>. Elle reste dans votre navigateur et n'est envoyée qu'à l'API Google. Sans clé, l'application fonctionne en <strong>mode hors ligne</strong>.</p>
+        <p class="small" id="builtin-ai-info"></p>
+        <p class="muted small">L'application fournit l'IA par défaut : <strong>aucune clé n'est nécessaire</strong>. Optionnel : collez votre propre clé gratuite <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a> pour ne pas dépendre de la limite d'usage partagée. Elle reste dans votre navigateur.</p>
         <div class="field">
-          <label for="set-key">Clé API</label>
+          <label for="set-key">Votre clé API (optionnel)</label>
           <div class="input-group">
             <input id="set-key" type="password" placeholder="AIza…" autocomplete="off" spellcheck="false" />
             <button type="button" class="btn btn-ghost" id="btn-toggle-key" aria-label="Afficher la clé">👁</button>
