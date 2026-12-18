@@ -173,6 +173,19 @@ IP.ai = (() => {
     return { image: part.inlineData.data, mimeType: part.inlineData.mimeType, landmarks };
   }
 
+  /** Repère la bouche sur un portrait (fractions de largeur/hauteur). */
+  async function locateMouth(base64, mimeType) {
+    const L = await callGemini({
+      system: "Tu localises des repères sur un visage.",
+      prompt: "Sur ce portrait, donne en fractions de la largeur/hauteur (0 à 1, origine en haut à gauche) : le centre de la ligne entre les lèvres (mouthX, mouthY), la largeur de la bouche (mouthWidth), le bas du menton (chinY) et la hauteur des yeux (eyesY). Réponds en JSON.",
+      schema: { type: "OBJECT", properties: { mouthX: { type: "NUMBER" }, mouthY: { type: "NUMBER" }, mouthWidth: { type: "NUMBER" }, chinY: { type: "NUMBER" }, eyesY: { type: "NUMBER" } }, required: ["mouthX", "mouthY", "mouthWidth", "chinY", "eyesY"] },
+      temperature: 0,
+      extraParts: [{ inlineData: { mimeType, data: base64 } }]
+    });
+    if (!(L.mouthX > 0.15 && L.mouthX < 0.85 && L.mouthY > 0.2 && L.mouthY < 0.95 && L.mouthWidth > 0.02 && L.mouthWidth < 0.5 && L.chinY > L.mouthY)) throw new AIError("Repères invalides", "EMPTY");
+    return L;
+  }
+
   /** Lit le texte d'un document scanné ou d'une photo (OCR par l'IA). */
   async function readDocument(base64, mimeType) {
     if (!isOnline()) throw new AIError("Lecture d'images et de PDF scannés disponible uniquement avec l'IA", "NO_KEY");
@@ -510,7 +523,7 @@ Rédige le bilan final. Retourne :
   }
 
   return {
-    generatePlan, evaluateAnswer, finalReport, testKey, isOnline, AIError, detectProxy, mode, pickModel, readDocument, proxyBase, generatePortrait, liveSystemPrompt, evaluateMany,
+    generatePlan, evaluateAnswer, finalReport, testKey, isOnline, AIError, detectProxy, mode, pickModel, readDocument, proxyBase, generatePortrait, liveSystemPrompt, evaluateMany, locateMouth,
     // Accès direct au moteur hors ligne (utilisé en secours si l'API échoue)
     __offlinePlan: (setup) => offline.generatePlan(setup),
     __offlineEval: (setup, turn, allowFollowUp) => offline.evaluateAnswer(setup, turn, allowFollowUp),

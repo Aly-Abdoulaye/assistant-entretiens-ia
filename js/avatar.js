@@ -44,6 +44,37 @@ IP.avatar = (() => {
     });
   }
 
+  /* Visages fournis avec l'application (assets/avatars) : aucun appel à l'IA. */
+  function builtin(gender) {
+    const b = (IP.config.builtinAvatars || {})[gender];
+    return b && b.src ? b : null;
+  }
+  function useBuiltin(gender) {
+    const b = builtin(gender) || builtin(gender === "homme" ? "femme" : "homme");
+    if (!b) return false;
+    data = { dataUrl: b.src, landmarks: Object.assign({}, DEFAULT_LM, b.landmarks || {}), gender, builtin: true, date: Date.now() };
+    localStorage.removeItem(KEY);
+    img = null;
+    notify();
+    return true;
+  }
+
+  /* Photo importée par l'utilisateur (portrait généré dans l'app Gemini, par exemple). */
+  async function importPhoto(file, gender) {
+    if (!/^image\//.test(file.type)) throw new Error("Choisissez une image (JPG, PNG ou WebP)");
+    const raw = await new Promise((resolve, reject) => { const r = new FileReader(); r.onload = () => resolve(r.result); r.onerror = () => reject(r.error); r.readAsDataURL(file); });
+    const dataUrl = await compress(raw);
+    let landmarks = null;
+    if (IP.ai.isOnline()) {
+      try { landmarks = await IP.ai.locateMouth(dataUrl.split(",")[1], "image/jpeg"); } catch (_) {}
+    }
+    data = { dataUrl, landmarks: Object.assign({}, DEFAULT_LM, landmarks || {}), gender, imported: true, date: Date.now() };
+    try { localStorage.setItem(KEY, JSON.stringify(data)); } catch (_) { throw new Error("Image trop lourde pour être enregistrée"); }
+    img = null;
+    notify();
+    return { located: !!landmarks };
+  }
+
   async function generate(gender) {
     const url = endpoint();
     const st = IP.storage.getSettings();
@@ -67,7 +98,11 @@ IP.avatar = (() => {
 
   function ensureImg() {
     if (!has()) return null;
-    if (!img) { img = new Image(); img.src = data.dataUrl; }
+    if (!img) {
+      img = new Image();
+      img.onerror = () => { if (data && data.builtin) { data = null; img = null; notify(); } };
+      img.src = data.dataUrl;
+    }
     return img.complete && img.naturalWidth ? img : null;
   }
 
@@ -164,5 +199,15 @@ IP.avatar = (() => {
   function setSynthetic(on) { synthetic = !!on; }
 
   notify();
-  return { has, get, clear, generate, mount, setLevelSource, setSynthetic };
+  // Premier lancement : visage fourni avec l'application, s'il existe
+  if (!data) {
+    let st = {};
+    try { st = JSON.parse(localStorage.getItem(IP.config.storageKeys.settings) || "{}"); } catch (_) {}
+    if (!st.avatarDisabled) {
+      const b = builtin(st.recruiterGender || "femme");
+      if (b) data = { dataUrl: b.src, landmarks: Object.assign({}, DEFAULT_LM, b.landmarks || {}), gender: st.recruiterGender || "femme", builtin: true };
+    }
+  }
+
+  return { has, get, clear, generate, mount, setLevelSource, setSynthetic, useBuiltin, builtin, importPhoto };
 })();

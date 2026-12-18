@@ -98,6 +98,7 @@ module.exports = async function handler(req, res) {
     try { landmarks = await findMouth(key, img); } catch (_) {}
     return send(res, 200, { image: img.data, mimeType: img.mimeType || "image/png", landmarks, model });
   } catch (e) {
+    if (/quota|limit: 0|429/i.test(e.message)) return send(res, 429, { error: { message: "Avatar indisponible : la création d'images par l'API n'est pas gratuite chez Google (quota 0)." } });
     return send(res, 502, { error: { message: "Avatar indisponible : " + String(e.message).replace(/AIza[0-9A-Za-z_\-]{20,}/g, "***") } });
   }
 };

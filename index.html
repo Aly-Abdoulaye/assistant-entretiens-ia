@@ -526,10 +526,12 @@
               <select id="set-gender"><option value="femme">Une recruteuse</option><option value="homme">Un recruteur</option></select>
             </div>
             <div class="row-btns">
-              <button type="button" class="btn btn-soft" id="btn-gen-avatar">✨ Générer un nouveau visage</button>
+              <button type="button" class="btn btn-soft" id="btn-gen-avatar" title="Nécessite un projet Google avec facturation activée">✨ Générer un visage (IA)</button>
+              <button type="button" class="btn btn-soft" id="btn-import-avatar">📷 Importer une photo</button>
+              <input type="file" id="avatar-file" accept="image/png,image/jpeg,image/webp" class="hidden" />
               <button type="button" class="btn btn-ghost" id="btn-clear-avatar">Utiliser l'orbe IA</button>
             </div>
-            <span class="small muted" id="avatar-status">Portrait photoréaliste d'une personne fictive, créé par l'IA. La voix suit le choix ci-dessus.</span>
+            <span class="small muted" id="avatar-status">Portrait photoréaliste d'une personne fictive, créé par l'IA. Vous pouvez aussi importer un portrait créé gratuitement dans l'application Gemini. La voix suit le choix ci-dessus.</span>
           </div>
         </div>
       </fieldset>

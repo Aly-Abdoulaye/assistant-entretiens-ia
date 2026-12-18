@@ -20,6 +20,11 @@ IP.config = {
      Pour GitHub Pages, mettre l'adresse complète du relais, ex. :
      "https://assistant-entretiens-ia.vercel.app/api/gemini" */
   proxyUrl: "https://assistant-entretiens-ia.vercel.app/api/gemini",
+  /* Visages réalistes fournis avec l'application (portraits générés par IA). */
+  builtinAvatars: {
+    femme: null,
+    homme: null
+  },
   storageKeys: {
     settings: "ip.settings.v1",
     sessions: "ip.sessions.v1"

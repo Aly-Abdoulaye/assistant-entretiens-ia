@@ -388,7 +388,9 @@
   /* Génère le visage du recruteur en arrière-plan la première fois */
   let avatarPromise = null;
   function ensureAvatar() {
-    if (IP.avatar.has() || avatarPromise || !IP.ai.isOnline() || IP.storage.getSettings().avatarDisabled) return;
+    if (IP.avatar.has() || avatarPromise || IP.storage.getSettings().avatarDisabled) return;
+    if (IP.avatar.useBuiltin(IP.storage.getSettings().recruiterGender || "femme")) return;
+    if (!IP.ai.isOnline()) return;
     avatarPromise = IP.avatar.generate(IP.storage.getSettings().recruiterGender || "femme")
       .then(() => toast("Le visage de votre recruteur est prêt ✨", "success"))
       .catch((err) => console.warn("Avatar :", err.message))
@@ -1495,7 +1497,23 @@
     if (a) $("#avatar-preview").src = a.dataUrl;
   }
   document.addEventListener("avatar:change", updateAvatarPreview);
-  $("#set-gender").addEventListener("change", (e) => IP.storage.saveSettings({ recruiterGender: e.target.value }));
+  $("#set-gender").addEventListener("change", (e) => {
+    IP.storage.saveSettings({ recruiterGender: e.target.value });
+    const a = IP.avatar.get();
+    if ((!a || a.builtin) && IP.avatar.builtin(e.target.value) && !IP.storage.getSettings().avatarDisabled) IP.avatar.useBuiltin(e.target.value);
+  });
+  $("#btn-import-avatar").addEventListener("click", () => $("#avatar-file").click());
+  $("#avatar-file").addEventListener("change", async (e) => {
+    const f = e.target.files[0];
+    e.target.value = "";
+    if (!f) return;
+    IP.storage.saveSettings({ avatarDisabled: false });
+    $("#avatar-status").textContent = "Préparation du visage…";
+    try {
+      const r = await IP.avatar.importPhoto(f, $("#set-gender").value);
+      $("#avatar-status").textContent = r.located ? "✅ Visage importé, la bouche a été repérée par l'IA pour l'animation." : "✅ Visage importé (animation de la bouche en position standard).";
+    } catch (err) { $("#avatar-status").textContent = "⚠️ " + err.message; }
+  });
   $("#btn-gen-avatar").addEventListener("click", async () => {
     const btn = $("#btn-gen-avatar");
     const gender = $("#set-gender").value;
@@ -1506,12 +1524,14 @@
       await IP.avatar.generate(gender);
       $("#avatar-status").textContent = "✅ Nouveau visage prêt. Il apparaîtra pendant l'entretien.";
     } catch (err) {
-      $("#avatar-status").textContent = "⚠️ " + err.message;
+      $("#avatar-status").textContent = /quota|limit: 0|429/i.test(err.message)
+        ? "⚠️ La création d'images par l'API n'est pas gratuite chez Google (quota 0). Importez plutôt un portrait créé gratuitement dans l'application Gemini, ou activez la facturation."
+        : "⚠️ " + err.message;
     } finally { setBusy(btn, false); }
   });
   $("#btn-clear-avatar").addEventListener("click", () => {
-    IP.avatar.clear();
     IP.storage.saveSettings({ avatarDisabled: true });
+    IP.avatar.clear();
     $("#avatar-status").textContent = "L'orbe IA sera utilisé comme recruteur.";
   });
   IP.avatar.mount($("#avatar-canvas"));
