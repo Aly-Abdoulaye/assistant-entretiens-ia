@@ -5,13 +5,15 @@ window.IP = window.IP || {};
 
 IP.config = {
   appName: "InterviewPro",
-  defaultModel: "gemini-2.5-flash",
+  defaultModel: "gemini-3.5-flash",
   models: [
-    { id: "gemini-2.5-flash", label: "Gemini 2.5 Flash (recommandé)" },
-    { id: "gemini-2.5-flash-lite", label: "Gemini 2.5 Flash-Lite (rapide, quota élevé)" },
+    { id: "gemini-3.5-flash", label: "Gemini 3.5 Flash (recommandé)" },
+    { id: "gemini-3.1-flash-lite", label: "Gemini 3.1 Flash-Lite (rapide, quota élevé)" },
     { id: "gemini-3-flash-preview", label: "Gemini 3 Flash (preview)" },
-    { id: "gemini-2.5-pro", label: "Gemini 2.5 Pro (plus précis, plus lent)" }
+    { id: "gemini-3.1-pro-preview", label: "Gemini 3.1 Pro (preview, plus précis)" }
   ],
+  /* Modèles retirés par Google : remplacés automatiquement. */
+  retiredModels: ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.5-pro", "gemini-2.0-flash", "gemini-2.0-flash-lite", "gemini-3-pro-preview", "gemini-3.1-flash-lite-preview"],
   apiBase: "https://generativelanguage.googleapis.com/v1beta",
   /* Relais IA intégré (clé cachée côté serveur, voir api/gemini.js).
      Laisser vide = "/api/gemini" sur le même site (déploiement Vercel).

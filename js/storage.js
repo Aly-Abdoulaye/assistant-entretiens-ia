@@ -46,7 +46,9 @@ IP.storage = (() => {
 
   /* ---------- Paramètres ---------- */
   function getSettings() {
-    return Object.assign({}, defaultSettings, readJSON(K.settings, {}));
+    const s = Object.assign({}, defaultSettings, readJSON(K.settings, {}));
+    if (!s.model || IP.config.retiredModels.includes(s.model)) s.model = IP.config.defaultModel;
+    return s;
   }
   function saveSettings(patch) {
     const s = Object.assign(getSettings(), patch);

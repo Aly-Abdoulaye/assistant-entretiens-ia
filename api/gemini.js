@@ -9,8 +9,34 @@
    ============================================================ */
 
 const API_BASE = "https://generativelanguage.googleapis.com/v1beta";
-const ALLOWED_MODELS = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3-flash-preview", "gemini-2.5-pro"];
-const DEFAULT_MODEL = process.env.GEMINI_MODEL || "gemini-2.5-flash";
+const PREFERRED_MODELS = ["gemini-3.5-flash", "gemini-3.1-flash-lite", "gemini-3-flash-preview", "gemini-3.1-pro-preview"];
+const DEFAULT_MODEL = process.env.GEMINI_MODEL || "gemini-3.5-flash";
+const TEXT_MODEL_RE = /^gemini-[0-9][\w.-]*$/;
+const NON_TEXT_RE = /image|tts|audio|live|embedding|computer|robotics|translate/;
+
+// Liste des modèles réellement disponibles pour la clé (mise en cache 1 h),
+// pour remplacer automatiquement un modèle retiré par Google.
+let modelCache = { at: 0, list: [] };
+async function availableModels(key) {
+  if (Date.now() - modelCache.at < 3600e3 && modelCache.list.length) return modelCache.list;
+  try {
+    const r = await fetch(`${API_BASE}/models?pageSize=200`, { headers: { "x-goog-api-key": key } });
+    const d = await r.json();
+    const list = (d.models || [])
+      .filter((m) => (m.supportedGenerationMethods || []).includes("generateContent"))
+      .map((m) => m.name.replace("models/", ""))
+      .filter((n) => TEXT_MODEL_RE.test(n) && !NON_TEXT_RE.test(n));
+    if (list.length) modelCache = { at: Date.now(), list };
+    return list;
+  } catch (_) { return modelCache.list; }
+}
+function bestModel(list) {
+  const p = PREFERRED_MODELS.find((m) => list.includes(m));
+  if (p) return p;
+  const v = (n) => parseFloat((n.match(/\d+(\.\d+)?/) || [0])[0]);
+  const stable = list.filter((n) => !/preview|exp/.test(n)).sort((a, b) => v(b) - v(a));
+  return stable.find((n) => /flash/.test(n) && !/lite/.test(n)) || stable[0] || list[0] || null;
+}
 const MAX_BODY_BYTES = 60 * 1024;
 
 // Limite d'usage par adresse IP (en mémoire, par instance du serveur).
@@ -65,7 +91,7 @@ module.exports = async function handler(req, res) {
   if (req.method === "OPTIONS") { res.statusCode = 204; return res.end(); }
 
   const key = process.env.GEMINI_API_KEY;
-  if (req.method === "GET") return send(res, 200, { ready: !!key, model: DEFAULT_MODEL });
+  if (req.method === "GET") return send(res, 200, { ready: !!key });
   if (req.method !== "POST") return send(res, 405, { error: { message: "Méthode non autorisée" } });
   if (!key) return send(res, 503, { error: { message: "IA intégrée non configurée sur le serveur" } });
 
@@ -83,7 +109,8 @@ module.exports = async function handler(req, res) {
     return send(res, e.message === "TOO_LARGE" ? 413 : 400, { error: { message: "Requête invalide" } });
   }
 
-  const model = ALLOWED_MODELS.includes(body.model) ? body.model : DEFAULT_MODEL;
+  let model = typeof body.model === "string" && TEXT_MODEL_RE.test(body.model) && !NON_TEXT_RE.test(body.model) && !/pro/.test(body.model)
+    ? body.model : DEFAULT_MODEL;
   const p = body.payload || {};
   // On ne relaie que les champs utiles, pour éviter les détournements.
   const payload = {
@@ -96,14 +123,22 @@ module.exports = async function handler(req, res) {
   };
   if (!Array.isArray(payload.contents)) return send(res, 400, { error: { message: "Requête invalide" } });
 
+  const call = (m) => fetch(`${API_BASE}/models/${encodeURIComponent(m)}:generateContent`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+    body: JSON.stringify(payload)
+  });
+
   try {
-    const upstream = await fetch(`${API_BASE}/models/${encodeURIComponent(model)}:generateContent`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-      body: JSON.stringify(payload)
-    });
+    let upstream = await call(model);
+    if (upstream.status === 404) {
+      // Modèle retiré ou inconnu : on bascule sur le meilleur modèle disponible.
+      const next = bestModel(await availableModels(key));
+      if (next && next !== model) { model = next; upstream = await call(model); }
+    }
     const text = await upstream.text();
     res.statusCode = upstream.status;
+    res.setHeader("X-Model-Used", model);
     res.setHeader("Content-Type", "application/json; charset=utf-8");
     res.setHeader("Cache-Control", "no-store");
     // Ne jamais renvoyer d'information sur la clé en cas d'erreur.

@@ -83,7 +83,7 @@ python -m http.server 8000
 
 1. Créez une clé API gratuite sur [Google AI Studio](https://aistudio.google.com/apikey).
 2. Dans l'application, cliquez sur ⚙️ **Paramètres**, collez la clé et cliquez sur **Tester**.
-3. Choisissez le modèle (par défaut `gemini-2.5-flash`) puis **Enregistrer**.
+3. Choisissez le modèle (par défaut `gemini-3.5-flash` ; un modèle retiré par Google est remplacé automatiquement) puis **Enregistrer**.
 
 La clé est stockée uniquement dans le navigateur (`localStorage`) et n'est envoyée qu'à l'API Google.
 

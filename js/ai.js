@@ -42,7 +42,34 @@ IP.ai = (() => {
     return proxyReady ? "builtin" : "offline";
   }
 
-  async function callGemini({ system, prompt, schema, temperature = 0.7 }) {
+  /* Choisit le meilleur modèle texte disponible si celui demandé n'existe plus. */
+  function pickModel(available) {
+    const pref = IP.config.models.map((m) => m.id);
+    const found = pref.find((id) => available.includes(id));
+    if (found) return found;
+    const text = available.filter((n) => /flash|pro/.test(n) && !/image|tts|audio|live|embedding|computer|robotics|translate/.test(n));
+    const stable = text.filter((n) => !/preview|exp/.test(n));
+    const sortV = (arr) => arr.sort((a, b) => parseFloat((b.match(/\d+(\.\d+)?/) || [0])[0]) - parseFloat((a.match(/\d+(\.\d+)?/) || [0])[0]));
+    return sortV(stable.filter((n) => /flash/.test(n) && !/lite/.test(n)))[0] || sortV(stable)[0] || sortV(text)[0] || null;
+  }
+
+  async function callGemini(opts, _retried) {
+    try {
+      return await callGeminiOnce(opts);
+    } catch (err) {
+      const { apiKey } = IP.storage.getSettings();
+      if (err.code === "BAD_MODEL" && apiKey && !_retried) {
+        const next = pickModel(await testKey(apiKey).catch(() => []));
+        if (next && next !== IP.storage.getSettings().model) {
+          IP.storage.saveSettings({ model: next });
+          return callGemini(opts, true);
+        }
+      }
+      throw err;
+    }
+  }
+
+  async function callGeminiOnce({ system, prompt, schema, temperature = 0.7 }) {
     const { apiKey, model } = IP.storage.getSettings();
     const viaProxy = !apiKey;
     if (viaProxy && !proxyReady) throw new AIError("Aucune clé API configurée", "NO_KEY");
@@ -382,7 +409,7 @@ Rédige le bilan final. Retourne :
   }
 
   return {
-    generatePlan, evaluateAnswer, finalReport, testKey, isOnline, AIError, detectProxy, mode,
+    generatePlan, evaluateAnswer, finalReport, testKey, isOnline, AIError, detectProxy, mode, pickModel,
     // Accès direct au moteur hors ligne (utilisé en secours si l'API échoue)
     __offlinePlan: (setup) => offline.generatePlan(setup),
     __offlineEval: (setup, turn, allowFollowUp) => offline.evaluateAnswer(setup, turn, allowFollowUp),
