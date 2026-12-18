@@ -1,0 +1,110 @@
+# 🎯 InterviewPro — Assistant d'entraînement aux entretiens
+
+> Projet d'application IA · **Projet 4** : simuler un recruteur spécialisé dans un domaine précis, qui pose des questions et évalue la pertinence des réponses.
+
+InterviewPro est une **application web** qui fait passer au candidat un entretien d'embauche réaliste avec un **recruteur virtuel propulsé par l'IA** (Google Gemini). Le candidat répond **par écrit, à l'oral ou en vidéo live**. Chaque réponse est notée et commentée. À la fin, il reçoit un **bilan détaillé**. Toutes ses sessions sont conservées dans un **historique** et suivies dans un **tableau de bord statistique**.
+
+---
+
+## ✨ Fonctionnalités
+
+| Catégorie | Détail |
+|---|---|
+| **Tous les domaines** | Informatique, commerce, finance, marketing, RH, santé, ingénierie, droit, éducation, logistique, hôtellerie… et « Autre domaine » libre |
+| **Personnalisation** | Poste, entreprise, niveau (stage → direction), type d'entretien (mixte, RH, technique), personnalité du recruteur (bienveillant, professionnel, exigeant), nombre de questions, **offre d'emploi** et **CV** à coller, langue (FR/EN) |
+| **IA (Gemini)** | Génération du plan d'entretien, évaluation de chaque réponse (note /10, points forts, axes d'amélioration, réponse modèle), **questions de relance** adaptées, bilan final avec 5 critères |
+| **Texte** | Réponse écrite, raccourci `Ctrl + Entrée` pour envoyer |
+| **Voix** | Le recruteur **parle** (synthèse vocale) et le candidat **répond à l'oral** (reconnaissance vocale), mode **mains libres** |
+| **Vidéo live** | Webcam du candidat en incrustation façon visioconférence, avatar animé du recruteur, **enregistrement vidéo** de la session à revoir ou télécharger |
+| **Statistiques** | Score global /100, radar des compétences, score par question, durée, débit oral (mots/min), mots de remplissage (« euh », « du coup »…), part des réponses orales |
+| **Historique** | Liste filtrable et triable des sessions, consultation des anciens bilans, suppression, **export / import JSON** |
+| **Tableau de bord** | Évolution du score, progression, moyenne par domaine, compétences moyennes, thèmes à travailler en priorité |
+| **Export** | Bilan en **PDF** (impression), données en JSON, vidéo en WebM |
+| **Mode hors ligne** | Sans clé API : banque de questions par domaine et évaluation heuristique, pour pouvoir faire une démo partout |
+
+## 🚀 Démarrage rapide
+
+Aucune installation et aucun serveur ne sont nécessaires : c'est une application 100 % front-end (HTML, CSS, JavaScript).
+
+```bash
+git clone https://github.com/<votre-compte>/assistant-entretiens-ia.git
+cd assistant-entretiens-ia
+# Option 1 : ouvrir index.html dans Chrome ou Edge
+# Option 2 (recommandé, nécessaire pour la caméra et le micro sur certains navigateurs) :
+python -m http.server 8000
+# puis ouvrir http://localhost:8000
+```
+
+### Activer l'IA
+
+1. Créez une clé API gratuite sur [Google AI Studio](https://aistudio.google.com/apikey).
+2. Dans l'application, cliquez sur ⚙️ **Paramètres**, collez la clé et cliquez sur **Tester**.
+3. Choisissez le modèle (par défaut `gemini-2.5-flash`) puis **Enregistrer**.
+
+La clé est stockée uniquement dans le navigateur (`localStorage`) et n'est envoyée qu'à l'API Google.
+
+### Mettre en ligne avec GitHub Pages
+
+Dans le dépôt GitHub : **Settings → Pages → Source : Deploy from a branch → `main` / `(root)`**. L'application est alors accessible sur `https://<votre-compte>.github.io/assistant-entretiens-ia/` (HTTPS, donc caméra et micro autorisés).
+
+## 🧭 Utilisation
+
+1. **Configuration** : choisissez le domaine, le poste, le niveau, le type d'entretien et le style du recruteur. Collez éventuellement l'offre d'emploi et votre CV.
+2. **Plan** : l'IA prépare les questions (masquées par défaut pour plus de réalisme). Activez la vidéo, l'enregistrement, le mode mains libres, le retour immédiat et les relances.
+3. **Entretien live** : le recruteur vous accueille puis pose les questions à voix haute. Répondez au micro 🎙️ ou au clavier. Les boutons permettent de couper la caméra ou la voix, de répéter la question, d'afficher un conseil et de terminer l'entretien.
+4. **Bilan** : score global, verdict, radar des compétences, indicateurs, points forts, axes d'amélioration, plan d'action, détail et réponse modèle pour chaque question, vidéo à revoir.
+5. **Historique et Statistiques** : suivez votre progression au fil des sessions.
+
+## 🛠️ Technologies
+
+| Besoin | Technologie |
+|---|---|
+| Interface | HTML5, CSS3 (glassmorphism, animations, responsive), JavaScript ES2020 sans framework |
+| IA | API **Google Gemini** (`generateContent`, sortie JSON structurée via `responseSchema`) |
+| Voix du recruteur | Web Speech API : `speechSynthesis` |
+| Réponse orale | Web Speech API : `SpeechRecognition` (Chrome, Edge) |
+| Vidéo live | `getUserMedia` + `MediaRecorder` |
+| Persistance | `localStorage` (paramètres, sessions) + `IndexedDB` (vidéos) |
+| Graphiques | SVG natif (jauge, courbe, radar, barres), sans librairie |
+
+## 📁 Structure du projet
+
+```
+assistant-entretiens-ia/
+├── index.html          # Structure des écrans (configuration, plan, entretien, bilan, historique, stats)
+├── css/style.css       # Thème sombre, composants, responsive, styles d'impression PDF
+├── js/
+│   ├── config.js       # Domaines, niveaux, styles, critères, banque de questions hors ligne
+│   ├── util.js         # Échappement HTML, toasts, modales, formatage
+│   ├── storage.js      # localStorage + IndexedDB
+│   ├── ai.js           # Client Gemini, prompts, schémas JSON, moteur hors ligne
+│   ├── media.js        # Synthèse vocale, reconnaissance vocale, webcam, enregistrement
+│   ├── analytics.js    # Indicateurs d'une session et statistiques globales
+│   ├── charts.js       # Graphiques SVG
+│   └── app.js          # Contrôleur : navigation, déroulé de l'entretien, rendu
+├── docs/conception.md  # Dossier de conception (cas d'utilisation, diagrammes UML, contraintes)
+└── assets/favicon.svg
+```
+
+## 🌐 Compatibilité
+
+| Navigateur | Texte | Voix du recruteur | Réponse orale | Vidéo |
+|---|---|---|---|---|
+| Chrome / Edge (ordinateur) | ✅ | ✅ | ✅ | ✅ |
+| Safari | ✅ | ✅ | ⚠️ partiel | ✅ |
+| Firefox | ✅ | ✅ | ❌ (réponse écrite) | ✅ |
+
+La caméra et le micro exigent une page servie en **HTTPS** ou sur **localhost**.
+
+## 🔒 Confidentialité
+
+- Aucune base de données distante : tout reste dans le navigateur de l'utilisateur.
+- Seuls les textes de l'entretien (questions et réponses) sont envoyés à l'API Gemini lorsque l'IA est activée. La vidéo et l'audio ne quittent jamais l'appareil (la transcription vocale est gérée par le navigateur).
+
+## 📄 Documentation
+
+Le dossier de conception (cas d'utilisation, diagrammes de classes, de séquence et d'activité, architecture et contraintes) se trouve dans [`docs/conception.md`](docs/conception.md).
+
+## 📜 Licence
+
+Projet académique distribué sous licence MIT.

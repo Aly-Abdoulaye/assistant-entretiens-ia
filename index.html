@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>InterviewPro — Assistant d'entraînement aux entretiens</title>
+  <meta name="description" content="Simulateur d'entretien d'embauche par IA : recruteur virtuel spécialisé, texte, voix et vidéo live, évaluation, statistiques et historique." />
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+
+  <!-- ============ EN-TÊTE ============ -->
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a class="brand" href="#" data-nav="train">
+        <span class="brand-logo" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3a4 4 0 0 1 4 4v1a4 4 0 0 1-8 0V7a4 4 0 0 1 4-4z"/><path d="M5 21v-1a7 7 0 0 1 14 0v1"/><path d="M19 8h1a1 1 0 0 1 1 1v2a1 1 0 0 1-1 1h-1"/></svg>
+        </span>
+        <span class="brand-name">Interview<strong>Pro</strong></span>
+        <span id="ai-badge" class="badge badge-muted">Hors ligne</span>
+      </a>
+      <nav class="tabs" aria-label="Navigation principale">
+        <button class="tab active" data-nav="train">🎯 <span>Entraînement</span></button>
+        <button class="tab" data-nav="history">🗂️ <span>Historique</span></button>
+        <button class="tab" data-nav="stats">📊 <span>Statistiques</span></button>
+        <button class="icon-btn" id="btn-settings" title="Paramètres" aria-label="Paramètres">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container main">
+
+    <!-- ============ 1. CONFIGURATION ============ -->
+    <section id="screen-setup" class="screen active">
+      <div class="hero">
+        <span class="pill"><span class="dot-live"></span> Recruteur virtuel propulsé par l'IA</span>
+        <h1>Entraînez-vous à l'entretien <span class="grad">comme si vous y étiez</span></h1>
+        <p>Choisissez votre domaine et votre poste. Un recruteur spécialisé vous interroge en <strong>texte, voix et vidéo live</strong>, évalue chaque réponse et vous remet un bilan détaillé.</p>
+      </div>
+
+      <form id="setup-form" class="card setup-card" autocomplete="off">
+        <div class="form-section">
+          <h3 class="section-title"><span class="step-num">1</span> Domaine professionnel</h3>
+          <div id="domain-grid" class="domain-grid" role="radiogroup" aria-label="Domaine"></div>
+          <div id="custom-domain-wrap" class="field hidden">
+            <label for="custom-domain">Précisez le domaine</label>
+            <input id="custom-domain" type="text" placeholder="Ex. : Agriculture, Architecture, Aéronautique…" maxlength="80" />
+          </div>
+        </div>
+
+        <div class="form-section grid-2">
+          <div class="field">
+            <label for="role">Poste visé <span class="req">*</span></label>
+            <input id="role" list="role-suggestions" type="text" placeholder="Ex. : Développeur Full-Stack" maxlength="100" required />
+            <datalist id="role-suggestions"></datalist>
+          </div>
+          <div class="field">
+            <label for="company">Entreprise <span class="opt">(facultatif)</span></label>
+            <input id="company" type="text" placeholder="Ex. : Orange, Société Générale…" maxlength="80" />
+          </div>
+          <div class="field">
+            <label for="level">Niveau d'expérience</label>
+            <select id="level"></select>
+          </div>
+          <div class="field">
+            <label for="count">Nombre de questions</label>
+            <select id="count">
+              <option value="3">3 questions (≈ 5 min)</option>
+              <option value="5" selected>5 questions (≈ 10 min)</option>
+              <option value="7">7 questions (≈ 15 min)</option>
+              <option value="10">10 questions (≈ 25 min)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-section">
+          <h3 class="section-title"><span class="step-num">2</span> Type d'entretien</h3>
+          <div id="type-grid" class="choice-grid three" role="radiogroup" aria-label="Type d'entretien"></div>
+        </div>
+
+        <div class="form-section">
+          <h3 class="section-title"><span class="step-num">3</span> Personnalité du recruteur</h3>
+          <div id="style-grid" class="choice-grid three" role="radiogroup" aria-label="Style du recruteur"></div>
+        </div>
+
+        <details class="form-section advanced">
+          <summary>Personnaliser avec une offre d'emploi ou votre CV <span class="opt">(recommandé)</span></summary>
+          <div class="grid-2">
+            <div class="field">
+              <label for="job-offer">Offre d'emploi</label>
+              <textarea id="job-offer" rows="6" placeholder="Collez ici le texte de l'annonce : missions, compétences demandées…"></textarea>
+            </div>
+            <div class="field">
+              <label for="cv">Votre profil / CV</label>
+              <textarea id="cv" rows="6" placeholder="Résumé de votre parcours, compétences, expériences…"></textarea>
+            </div>
+          </div>
+          <div class="field inline">
+            <label for="language">Langue de l'entretien</label>
+            <select id="language">
+              <option value="fr" selected>Français</option>
+              <option value="en">Anglais</option>
+            </select>
+          </div>
+        </details>
+
+        <div class="form-actions">
+          <p class="hint" id="mode-hint"></p>
+          <button type="submit" class="btn btn-primary btn-lg" id="btn-prepare">
+            <span class="btn-label">Préparer mon entretien</span>
+            <span class="spinner hidden" aria-hidden="true"></span>
+          </button>
+        </div>
+      </form>
+    </section>
+
+    <!-- ============ 2. PLAN D'ENTRETIEN ============ -->
+    <section id="screen-plan" class="screen">
+      <div class="card plan-card">
+        <div class="plan-head">
+          <div>
+            <span class="eyebrow">Votre entretien est prêt</span>
+            <h2 id="plan-title">—</h2>
+            <p id="plan-meta" class="muted"></p>
+          </div>
+          <div class="plan-actions">
+            <button class="btn btn-ghost" id="btn-plan-back">← Modifier</button>
+            <button class="btn btn-ghost" id="btn-plan-regen">↻ Régénérer</button>
+          </div>
+        </div>
+        <label class="switch-row">
+          <input type="checkbox" id="plan-reveal" />
+          <span class="switch"></span>
+          <span>Voir les questions à l'avance <span class="muted">(moins réaliste)</span></span>
+        </label>
+        <ol id="plan-list" class="plan-list"></ol>
+
+        <div class="checklist">
+          <h4>Avant de commencer</h4>
+          <ul>
+            <li>🎧 Utilisez de préférence un casque pour éviter que le micro capte la voix du recruteur.</li>
+            <li>🌐 Pour la voix, utilisez Chrome ou Edge (reconnaissance vocale native).</li>
+            <li>📷 Autorisez la caméra et le micro lorsque le navigateur le demande.</li>
+          </ul>
+          <div class="toggles">
+            <label class="switch-row"><input type="checkbox" id="opt-camera" checked /><span class="switch"></span><span>Vidéo live (webcam)</span></label>
+            <label class="switch-row"><input type="checkbox" id="opt-record" /><span class="switch"></span><span>Enregistrer ma vidéo pour la revoir</span></label>
+            <label class="switch-row"><input type="checkbox" id="opt-handsfree" checked /><span class="switch"></span><span>Mains libres (micro activé après chaque question)</span></label>
+            <label class="switch-row"><input type="checkbox" id="opt-feedback" checked /><span class="switch"></span><span>Retour immédiat après chaque réponse</span></label>
+            <label class="switch-row"><input type="checkbox" id="opt-followups" checked /><span class="switch"></span><span>Questions de relance</span></label>
+          </div>
+        </div>
+
+        <div class="form-actions">
+          <span></span>
+          <button class="btn btn-primary btn-lg" id="btn-start">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 10l4.55-2.28A1 1 0 0 1 21 8.62v6.76a1 1 0 0 1-1.45.9L15 14M5 18h8a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2z"/></svg>
+            Rejoindre l'entretien
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 3. ENTRETIEN LIVE ============ -->
+    <section id="screen-interview" class="screen">
+      <div class="call-top">
+        <div class="call-info">
+          <span class="rec-dot"></span>
+          <strong id="call-role">Entretien</strong>
+          <span class="muted" id="call-progress-label">Question 1 / 5</span>
+        </div>
+        <div class="call-timer" id="call-timer" aria-label="Durée">00:00</div>
+      </div>
+      <div class="progress"><div class="progress-bar" id="call-progress"></div></div>
+
+      <div class="call-grid">
+        <!-- Scène vidéo -->
+        <div class="stage card">
+          <div class="stage-bg"></div>
+          <div class="stage-status"><span id="ai-dot" class="status-dot"></span><span id="ai-status">Connexion…</span></div>
+          <div class="recruiter" id="recruiter">
+            <div class="recruiter-glow"></div>
+            <svg class="recruiter-svg" viewBox="0 0 220 240" aria-hidden="true">
+              <defs>
+                <linearGradient id="rb-head" x1="0" x2="1" y1="0" y2="1"><stop offset="0" stop-color="#e2e8f0"/><stop offset="1" stop-color="#94a3b8"/></linearGradient>
+                <linearGradient id="rb-face" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#0f172a"/><stop offset="1" stop-color="#1e293b"/></linearGradient>
+                <linearGradient id="rb-suit" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#334155"/><stop offset="1" stop-color="#1e293b"/></linearGradient>
+              </defs>
+              <!-- Buste / costume -->
+              <path d="M30 240 C30 190 60 172 110 172 C160 172 190 190 190 240 Z" fill="url(#rb-suit)"/>
+              <path d="M96 174 L110 206 L124 174 Z" fill="#f8fafc"/>
+              <path d="M106 180 L110 214 L114 180 Z" fill="#14b8a6"/>
+              <rect x="96" y="150" width="28" height="26" rx="8" fill="#64748b"/>
+              <!-- Tête -->
+              <g class="head">
+                <rect x="40" y="32" width="140" height="122" rx="38" fill="url(#rb-head)"/>
+                <rect x="54" y="48" width="112" height="86" rx="28" fill="url(#rb-face)"/>
+                <!-- Casque micro -->
+                <path d="M36 88 C36 40 184 40 184 88" fill="none" stroke="#475569" stroke-width="7" stroke-linecap="round"/>
+                <rect x="26" y="78" width="16" height="30" rx="7" fill="#14b8a6"/>
+                <rect x="178" y="78" width="16" height="30" rx="7" fill="#14b8a6"/>
+                <path d="M34 106 C34 132 58 140 78 138" fill="none" stroke="#475569" stroke-width="4" stroke-linecap="round"/>
+                <circle cx="80" cy="138" r="5" fill="#14b8a6"/>
+                <!-- Yeux -->
+                <g class="eyes">
+                  <rect class="eye" x="78" y="74" width="18" height="22" rx="9" fill="#5eead4"/>
+                  <rect class="eye" x="124" y="74" width="18" height="22" rx="9" fill="#5eead4"/>
+                </g>
+                <!-- Bouche -->
+                <rect class="mouth" x="94" y="110" width="32" height="6" rx="3" fill="#5eead4"/>
+              </g>
+            </svg>
+            <div class="voice-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+            <div class="recruiter-name" id="recruiter-name">Alex · Recruteur IA</div>
+          </div>
+
+          <!-- Webcam du candidat (incrustation) -->
+          <div class="pip" id="pip">
+            <video id="webcam" autoplay playsinline muted class="mirror hidden"></video>
+            <div class="pip-off" id="pip-off">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 16v1a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2m5.66 0H14a2 2 0 0 1 2 2v3.34l1 1L23 7v10"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+              <span>Caméra désactivée</span>
+            </div>
+            <span class="pip-label">Vous</span>
+            <span class="pip-rec hidden" id="pip-rec">● REC</span>
+          </div>
+
+          <div class="call-controls">
+            <button class="ctrl" id="ctrl-cam" title="Caméra"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 10l4.55-2.28A1 1 0 0 1 21 8.62v6.76a1 1 0 0 1-1.45.9L15 14M5 18h8a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2z"/></svg></button>
+            <button class="ctrl" id="ctrl-voice" title="Voix du recruteur"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"/></svg></button>
+            <button class="ctrl" id="ctrl-repeat" title="Répéter la question"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 4v6h6"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg></button>
+            <button class="ctrl" id="ctrl-hint" title="Afficher un conseil"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.74V17h8v-2.26A7 7 0 0 0 12 2z"/></svg></button>
+            <button class="ctrl ctrl-danger" id="ctrl-end" title="Terminer l'entretien"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7 2 2 0 0 1 1.72 2v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.42 19.42 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91" transform="rotate(135 12 12)"/></svg></button>
+          </div>
+        </div>
+
+        <!-- Panneau question / réponse -->
+        <div class="side">
+          <div class="card question-card">
+            <span class="eyebrow" id="q-category">—</span>
+            <p class="question-text" id="q-text">Le recruteur va vous accueillir…</p>
+            <div class="hint-box hidden" id="q-hint"></div>
+          </div>
+
+          <div class="card transcript-card">
+            <div class="card-head"><h4>Conversation</h4><span class="muted small" id="mode-label"></span></div>
+            <div class="transcript" id="transcript" aria-live="polite"></div>
+          </div>
+
+          <div class="card answer-card">
+            <div class="answer-wrap">
+              <textarea id="answer" rows="4" placeholder="Écrivez votre réponse ou cliquez sur le micro pour parler…"></textarea>
+              <div class="answer-meta"><span id="answer-count">0 mot</span><span id="listening-label" class="listening hidden">● Écoute en cours…</span></div>
+            </div>
+            <div class="answer-actions">
+              <button class="mic" id="btn-mic" title="Répondre à l'oral" aria-pressed="false">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v4M8 23h8"/></svg>
+              </button>
+              <button class="btn btn-ghost" id="btn-skip">Passer</button>
+              <button class="btn btn-primary" id="btn-send">
+                <span class="btn-label">Envoyer</span><span class="spinner hidden"></span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 4. ANALYSE ============ -->
+    <section id="screen-analyzing" class="screen">
+      <div class="card analyzing">
+        <div class="orbit"><span></span><span></span><span></span></div>
+        <h2>Analyse de votre entretien…</h2>
+        <p class="muted" id="analyzing-step">Le recruteur rédige votre bilan personnalisé.</p>
+      </div>
+    </section>
+
+    <!-- ============ 5. BILAN ============ -->
+    <section id="screen-report" class="screen">
+      <div id="report"></div>
+    </section>
+
+    <!-- ============ 6. HISTORIQUE ============ -->
+    <section id="screen-history" class="screen">
+      <div class="page-head">
+        <div>
+          <h2>Historique des entretiens</h2>
+          <p class="muted">Vos sessions sont enregistrées localement dans ce navigateur.</p>
+        </div>
+        <div class="page-actions">
+          <button class="btn btn-ghost" id="btn-export">⬇ Exporter</button>
+          <label class="btn btn-ghost" for="import-file">⬆ Importer</label>
+          <input type="file" id="import-file" accept="application/json" class="hidden" />
+          <button class="btn btn-ghost danger" id="btn-clear">🗑 Tout effacer</button>
+        </div>
+      </div>
+      <div class="filters card">
+        <input type="search" id="history-search" placeholder="Rechercher un poste, une entreprise…" />
+        <select id="history-domain"><option value="">Tous les domaines</option></select>
+        <select id="history-sort">
+          <option value="date">Plus récents</option>
+          <option value="score-desc">Meilleur score</option>
+          <option value="score-asc">Score le plus bas</option>
+        </select>
+      </div>
+      <div id="history-list" class="history-list"></div>
+    </section>
+
+    <!-- ============ 7. STATISTIQUES ============ -->
+    <section id="screen-stats" class="screen">
+      <div class="page-head">
+        <div>
+          <h2>Tableau de bord</h2>
+          <p class="muted">Suivez votre progression d'entretien en entretien.</p>
+        </div>
+      </div>
+      <div id="stats"></div>
+    </section>
+  </main>
+
+  <footer class="footer container">
+    <span>InterviewPro — Projet d'application IA · Assistant d'entraînement aux entretiens</span>
+    <span class="muted">Données stockées uniquement dans votre navigateur.</span>
+  </footer>
+
+  <!-- ============ PARAMÈTRES ============ -->
+  <dialog id="settings" class="modal">
+    <form method="dialog" class="modal-inner" id="settings-form">
+      <div class="modal-head">
+        <h3>Paramètres</h3>
+        <button class="icon-btn" value="cancel" aria-label="Fermer">✕</button>
+      </div>
+
+      <fieldset>
+        <legend>Intelligence artificielle (Google Gemini)</legend>
+        <p class="muted small">Créez une clé gratuite sur <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a>. Elle reste stockée dans votre navigateur et n'est envoyée qu'à l'API Google. Sans clé, l'application fonctionne en <strong>mode hors ligne</strong> (banque de questions et évaluation simplifiée).</p>
+        <div class="field">
+          <label for="set-key">Clé API</label>
+          <div class="input-group">
+            <input id="set-key" type="password" placeholder="AIza…" autocomplete="off" spellcheck="false" />
+            <button type="button" class="btn btn-ghost" id="btn-toggle-key">👁</button>
+            <button type="button" class="btn btn-ghost" id="btn-test-key">Tester</button>
+          </div>
+          <span class="small" id="key-status"></span>
+        </div>
+        <div class="field">
+          <label for="set-model">Modèle</label>
+          <select id="set-model"></select>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Recruteur & voix</legend>
+        <div class="grid-2">
+          <div class="field">
+            <label for="set-name">Nom du recruteur</label>
+            <input id="set-name" type="text" maxlength="30" />
+          </div>
+          <div class="field">
+            <label for="set-rate">Vitesse de la voix <span id="rate-val" class="muted"></span></label>
+            <input id="set-rate" type="range" min="0.7" max="1.4" step="0.05" />
+          </div>
+        </div>
+        <div class="field">
+          <label for="set-voice">Voix</label>
+          <div class="input-group">
+            <select id="set-voice"></select>
+            <button type="button" class="btn btn-ghost" id="btn-test-voice">▶ Écouter</button>
+          </div>
+        </div>
+      </fieldset>
+
+      <div class="modal-actions">
+        <button class="btn btn-ghost" value="cancel">Annuler</button>
+        <button class="btn btn-primary" value="save" id="btn-save-settings">Enregistrer</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Confirmation (remplace confirm()) -->
+  <dialog id="confirm" class="modal modal-sm">
+    <form method="dialog" class="modal-inner">
+      <h3 id="confirm-title">Confirmer</h3>
+      <p id="confirm-text" class="muted"></p>
+      <div class="modal-actions">
+        <button class="btn btn-ghost" value="no">Annuler</button>
+        <button class="btn btn-danger" value="yes" id="confirm-yes">Confirmer</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="js/config.js"></script>
+  <script src="js/util.js"></script>
+  <script src="js/storage.js"></script>
+  <script src="js/analytics.js"></script>
+  <script src="js/ai.js"></script>
+  <script src="js/media.js"></script>
+  <script src="js/charts.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

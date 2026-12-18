@@ -1,0 +1,356 @@
+/* ============================================================
+   InterviewPro — Moteur IA
+   - Mode IA : API Google Gemini (sortie JSON structurée)
+   - Mode hors ligne : banque de questions + évaluation heuristique
+   ============================================================ */
+window.IP = window.IP || {};
+
+IP.ai = (() => {
+  class AIError extends Error {
+    constructor(message, code) { super(message); this.code = code; }
+  }
+
+  /* ---------------------------------------------------------- */
+  /* Client Gemini                                               */
+  /* ---------------------------------------------------------- */
+  async function callGemini({ system, prompt, schema, temperature = 0.7 }) {
+    const { apiKey, model } = IP.storage.getSettings();
+    if (!apiKey) throw new AIError("Aucune clé API configurée", "NO_KEY");
+
+    const url = `${IP.config.apiBase}/models/${encodeURIComponent(model)}:generateContent`;
+    const payload = {
+      systemInstruction: { parts: [{ text: system }] },
+      contents: [{ role: "user", parts: [{ text: prompt }] }],
+      generationConfig: {
+        temperature,
+        responseMimeType: "application/json",
+        responseSchema: schema
+      }
+    };
+
+    const delays = [800, 2000, 4500];
+    let lastErr;
+    for (let attempt = 0; attempt <= delays.length; attempt++) {
+      try {
+        const res = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+          body: JSON.stringify(payload)
+        });
+        if (!res.ok) {
+          let detail = "";
+          try { detail = (await res.json())?.error?.message || ""; } catch (_) {}
+          if (res.status === 400 && /api key/i.test(detail)) throw new AIError("Clé API invalide", "BAD_KEY");
+          if (res.status === 403) throw new AIError("Accès refusé par l'API (clé ou projet non autorisé)", "BAD_KEY");
+          if (res.status === 404) throw new AIError(`Modèle « ${model} » introuvable`, "BAD_MODEL");
+          const retryable = res.status === 429 || res.status >= 500;
+          const err = new AIError(`Erreur API ${res.status}${detail ? " : " + detail : ""}`, res.status === 429 ? "QUOTA" : "HTTP");
+          if (!retryable) throw err;
+          lastErr = err;
+        } else {
+          const data = await res.json();
+          const text = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || "").join("") || "";
+          if (!text) throw new AIError("Réponse vide du modèle", "EMPTY");
+          return JSON.parse(text);
+        }
+      } catch (err) {
+        if (err instanceof AIError && ["BAD_KEY", "BAD_MODEL", "NO_KEY"].includes(err.code)) throw err;
+        lastErr = err;
+      }
+      if (attempt < delays.length) await new Promise((r) => setTimeout(r, delays[attempt]));
+    }
+    throw lastErr instanceof AIError ? lastErr : new AIError(lastErr?.message || "Erreur réseau", "NETWORK");
+  }
+
+  async function testKey(apiKey) {
+    const res = await fetch(`${IP.config.apiBase}/models?pageSize=100`, { headers: { "x-goog-api-key": apiKey } });
+    if (!res.ok) throw new AIError("Clé refusée (" + res.status + ")", "BAD_KEY");
+    const data = await res.json();
+    return (data.models || [])
+      .filter((m) => (m.supportedGenerationMethods || []).includes("generateContent"))
+      .map((m) => m.name.replace("models/", ""))
+      .filter((n) => n.startsWith("gemini"));
+  }
+
+  function isOnline() {
+    return !!IP.storage.getSettings().apiKey;
+  }
+
+  /* ---------------------------------------------------------- */
+  /* Prompts                                                     */
+  /* ---------------------------------------------------------- */
+  function labelOf(list, id) { return (list.find((x) => x.id === id) || {}).label || id; }
+
+  function contextBlock(setup) {
+    return [
+      `Domaine : ${labelOf(IP.domains, setup.domain)}${setup.customDomain ? " (" + setup.customDomain + ")" : ""}`,
+      `Poste visé : ${setup.role}`,
+      `Niveau : ${labelOf(IP.levels, setup.level)}`,
+      `Type d'entretien : ${labelOf(IP.interviewTypes, setup.type)}`,
+      `Style du recruteur : ${labelOf(IP.styles, setup.style)}`,
+      setup.company ? `Entreprise : ${setup.company}` : "",
+      setup.jobOffer ? `Offre d'emploi fournie par le candidat :\n"""${setup.jobOffer.slice(0, 6000)}"""` : "",
+      setup.cv ? `Profil / CV du candidat :\n"""${setup.cv.slice(0, 4000)}"""` : ""
+    ].filter(Boolean).join("\n");
+  }
+
+  function systemPrompt(setup) {
+    const name = IP.storage.getSettings().recruiterName || "Alex";
+    const lang = setup.language === "en" ? "anglais" : "français";
+    return `Tu es ${name}, recruteur expert et spécialisé dans le domaine « ${labelOf(IP.domains, setup.domain)} ».
+Tu mènes des entretiens d'embauche réalistes et tu évalues les réponses de façon juste, précise et bienveillante.
+Adapte la difficulté au niveau du candidat et le ton au style demandé (bienveillant, professionnel ou exigeant).
+Les questions doivent être naturelles à l'oral : une seule question à la fois, sans liste ni markdown.
+Tu réponds TOUJOURS en ${lang} et UNIQUEMENT au format JSON demandé.`;
+  }
+
+  const S = (type, extra = {}) => Object.assign({ type }, extra);
+
+  const planSchema = S("OBJECT", {
+    properties: {
+      roleTitle: S("STRING"),
+      intro: S("STRING"),
+      questions: S("ARRAY", {
+        items: S("OBJECT", {
+          properties: {
+            category: S("STRING"),
+            question: S("STRING"),
+            tip: S("STRING"),
+            keyPoints: S("ARRAY", { items: S("STRING") })
+          },
+          required: ["category", "question", "tip", "keyPoints"]
+        })
+      })
+    },
+    required: ["roleTitle", "intro", "questions"]
+  });
+
+  const evalSchema = S("OBJECT", {
+    properties: {
+      score: S("NUMBER"),
+      reaction: S("STRING"),
+      feedback: S("STRING"),
+      strengths: S("ARRAY", { items: S("STRING") }),
+      improvements: S("ARRAY", { items: S("STRING") }),
+      idealAnswer: S("STRING"),
+      followUp: S("STRING")
+    },
+    required: ["score", "reaction", "feedback", "strengths", "improvements", "idealAnswer", "followUp"]
+  });
+
+  const critProps = {};
+  IP.config.criteria.forEach((c) => (critProps[c.id] = S("NUMBER")));
+  const reportSchema = S("OBJECT", {
+    properties: {
+      globalScore: S("NUMBER"),
+      verdict: S("STRING"),
+      summary: S("STRING"),
+      criteria: S("OBJECT", { properties: critProps, required: Object.keys(critProps) }),
+      strengths: S("ARRAY", { items: S("STRING") }),
+      improvements: S("ARRAY", { items: S("STRING") }),
+      recommendations: S("ARRAY", { items: S("STRING") }),
+      closing: S("STRING")
+    },
+    required: ["globalScore", "verdict", "summary", "criteria", "strengths", "improvements", "recommendations", "closing"]
+  });
+
+  /* ---------------------------------------------------------- */
+  /* API publique                                                */
+  /* ---------------------------------------------------------- */
+  async function generatePlan(setup) {
+    if (!isOnline()) return offline.generatePlan(setup);
+    const prompt = `${contextBlock(setup)}
+
+Prépare un entretien de ${setup.count} questions, dans un ordre logique (accueil → compétences → mises en situation → conclusion).
+Si une offre d'emploi est fournie, appuie-toi sur ses missions et exigences.
+Retourne :
+- roleTitle : intitulé court et propre du poste
+- intro : phrase d'accueil orale du recruteur (2 phrases max) qui se présente et annonce le déroulé
+- questions : exactement ${setup.count} objets { category (2-3 mots), question (formulée à l'oral), tip (conseil d'1 phrase pour le candidat), keyPoints (3 à 5 éléments attendus dans une bonne réponse) }`;
+    const r = await callGemini({ system: systemPrompt(setup), prompt, schema: planSchema, temperature: 0.9 });
+    if (!r.questions || !r.questions.length) throw new AIError("Plan vide", "EMPTY");
+    r.questions = r.questions.slice(0, setup.count);
+    return r;
+  }
+
+  async function evaluateAnswer(setup, turn, history, allowFollowUp) {
+    if (!isOnline()) return offline.evaluateAnswer(setup, turn, allowFollowUp);
+    const past = history.slice(-4).map((t) => `Q : ${t.question}\nR : ${t.answer}`).join("\n\n");
+    const prompt = `${contextBlock(setup)}
+
+${past ? "Échanges précédents (contexte) :\n" + past + "\n\n" : ""}Question posée : ${turn.question}
+Éléments attendus : ${(turn.keyPoints || []).join(", ") || "non précisés"}
+Réponse du candidat${turn.mode === "voice" ? " (transcrite depuis l'oral, ignore les fautes de transcription)" : ""} :
+"""${turn.answer}"""
+
+Évalue cette réponse. Retourne :
+- score : note de 0 à 10 (pertinence, précision, structure, exemples concrets ; une réponse vide ou hors-sujet vaut 0 à 2)
+- reaction : courte réaction orale du recruteur (1 phrase, naturelle, sans donner la note)
+- feedback : analyse en 2-3 phrases adressée au candidat (tutoiement interdit, vouvoiement)
+- strengths : 1 à 3 points forts
+- improvements : 1 à 3 axes d'amélioration concrets
+- idealAnswer : exemple de réponse modèle concise (4-6 phrases)
+- followUp : ${allowFollowUp ? "une question de relance pertinente SI la réponse est incomplète ou mérite d'être approfondie, sinon chaîne vide" : "chaîne vide"}`;
+    const r = await callGemini({ system: systemPrompt(setup), prompt, schema: evalSchema, temperature: 0.5 });
+    r.score = clamp(Number(r.score) || 0, 0, 10);
+    if (!allowFollowUp) r.followUp = "";
+    return r;
+  }
+
+  async function finalReport(setup, turns, metrics) {
+    if (!isOnline()) return offline.finalReport(setup, turns, metrics);
+    const transcript = turns.map((t, i) =>
+      `${i + 1}. [${t.category}] Q : ${t.question}\nR : ${t.answer || "(pas de réponse)"}\nNote : ${t.evaluation?.score ?? "?"}/10`
+    ).join("\n\n");
+    const prompt = `${contextBlock(setup)}
+
+Transcription complète de l'entretien :
+${transcript}
+
+Indicateurs mesurés : durée ${Math.round(metrics.duration / 60)} min, ${metrics.totalWords} mots, ${metrics.fillerCount} mots de remplissage (euh, du coup…), débit oral moyen ${metrics.wpm || "n/a"} mots/min.
+
+Rédige le bilan final. Retourne :
+- globalScore : score global de préparation de 0 à 100
+- verdict : une des valeurs "Prêt pour l'entretien", "Presque prêt", "À retravailler"
+- summary : synthèse de 3-4 phrases
+- criteria : notes de 0 à 100 pour pertinence, clarte, structure, expertise (maîtrise du métier), communication
+- strengths : 3 points forts
+- improvements : 3 axes d'amélioration
+- recommendations : 3 à 5 actions concrètes pour progresser avant le vrai entretien
+- closing : phrase orale de fin d'entretien du recruteur`;
+    const r = await callGemini({ system: systemPrompt(setup), prompt, schema: reportSchema, temperature: 0.4 });
+    r.globalScore = clamp(Math.round(Number(r.globalScore) || 0), 0, 100);
+    IP.config.criteria.forEach((c) => (r.criteria[c.id] = clamp(Math.round(Number(r.criteria?.[c.id]) || 0), 0, 100)));
+    return r;
+  }
+
+  function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+
+  /* ---------------------------------------------------------- */
+  /* Mode hors ligne                                             */
+  /* ---------------------------------------------------------- */
+  const offline = {
+    generatePlan(setup) {
+      const bank = IP.questionBank;
+      const g = bank.generic;
+      const domainQs = (bank[setup.domain] || []).slice();
+      shuffle(domainQs);
+      const middleGeneric = shuffle(g.slice(1, g.length - 1));
+      let pool;
+      if (setup.type === "technique") pool = [...domainQs, ...middleGeneric];
+      else if (setup.type === "rh") pool = [...middleGeneric, ...domainQs];
+      else pool = interleave(domainQs, middleGeneric);
+      const n = Math.max(3, setup.count);
+      const questions = [g[0], ...pool.slice(0, n - 2), g[g.length - 1]].slice(0, n);
+      const name = IP.storage.getSettings().recruiterName || "Alex";
+      return Promise.resolve({
+        roleTitle: setup.role,
+        intro: `Bonjour et bienvenue ! Je suis ${name}, je vais mener votre entretien pour le poste de ${setup.role}. Nous allons échanger autour de ${questions.length} questions, prenez le temps de bien répondre.`,
+        questions: questions.map((q) => Object.assign({}, q))
+      });
+    },
+
+    evaluateAnswer(setup, turn, allowFollowUp) {
+      const a = (turn.answer || "").toLowerCase();
+      const words = a.split(/\s+/).filter(Boolean);
+      const wc = words.length;
+      const domain = IP.domains.find((d) => d.id === setup.domain) || { keywords: [] };
+      const keys = [...(turn.keyPoints || []), ...domain.keywords].map((k) => k.toLowerCase());
+      const hits = [...new Set(keys.filter((k) => a.includes(k)))];
+      const starMarkers = ["situation", "contexte", "objectif", "j'ai", "nous avons", "résultat", "ainsi", "par exemple", "concrètement", "%", "chiffre"];
+      const starHits = starMarkers.filter((m) => a.includes(m)).length;
+      const fillers = IP.analytics.countFillers(a, setup.language);
+      const hasNumber = /\d/.test(a);
+
+      let score = 0;
+      score += Math.min(4, wc / 25);                 // développement
+      score += Math.min(3, hits.length * 0.75);      // pertinence (mots-clés)
+      score += Math.min(2, starHits * 0.5);          // structure / exemples
+      score += hasNumber ? 1 : 0;                    // résultats chiffrés
+      score -= Math.min(1.5, fillers * 0.2);         // hésitations
+      if (wc < 8) score = Math.min(score, 2);
+      score = Math.round(clamp(score, 0, 10) * 10) / 10;
+
+      const strengths = [], improvements = [];
+      if (wc >= 60) strengths.push("Réponse bien développée.");
+      if (hits.length >= 2) strengths.push(`Vous abordez des notions attendues : ${hits.slice(0, 4).join(", ")}.`);
+      if (starHits >= 2) strengths.push("Présence d'exemples ou d'une démarche structurée.");
+      if (hasNumber) strengths.push("Vous apportez des éléments chiffrés.");
+      if (wc < 40) improvements.push("Développez davantage : visez 1 à 2 minutes à l'oral.");
+      if (hits.length < 2) improvements.push(`Pensez à évoquer : ${(turn.keyPoints || []).slice(0, 3).join(", ")}.`);
+      if (starHits < 2) improvements.push("Structurez avec la méthode STAR (Situation, Tâche, Action, Résultat).");
+      if (fillers > 3) improvements.push("Limitez les mots de remplissage (« euh », « du coup »).");
+      if (!strengths.length) strengths.push("Vous avez tenté une réponse, c'est un bon début.");
+
+      const reactions = score >= 7 ? ["Très bien, merci pour cette réponse claire.", "Parfait, c'est très intéressant."]
+        : score >= 4 ? ["D'accord, je vois.", "Merci, c'est noté."]
+        : ["Entendu.", "Très bien, passons à la suite."];
+
+      return Promise.resolve({
+        score,
+        reaction: reactions[Math.floor(Math.random() * reactions.length)],
+        feedback: `Évaluation simplifiée (mode hors ligne) : ${wc} mots, ${hits.length} notion(s) clé(s) repérée(s). ${score >= 7 ? "Bonne réponse dans l'ensemble." : score >= 4 ? "Réponse correcte mais perfectible." : "Réponse à approfondir."}`,
+        strengths: strengths.slice(0, 3),
+        improvements: improvements.slice(0, 3),
+        idealAnswer: turn.tip ? `Piste : ${turn.tip}` : "",
+        followUp: allowFollowUp && score < 5 && wc >= 8 ? "Pouvez-vous illustrer votre réponse avec un exemple concret tiré de votre expérience ?" : ""
+      });
+    },
+
+    finalReport(setup, turns, metrics) {
+      const scores = turns.map((t) => t.evaluation?.score || 0);
+      const avg = scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : 0;
+      const global = Math.round(avg * 10);
+      const fillerPenalty = Math.min(15, metrics.fillerCount);
+      const criteria = {
+        pertinence: clamp(Math.round(avg * 10 + 5), 0, 100),
+        clarte: clamp(Math.round(avg * 10 - fillerPenalty + 5), 0, 100),
+        structure: clamp(Math.round(avg * 9), 0, 100),
+        expertise: clamp(Math.round(avg * 9.5), 0, 100),
+        communication: clamp(Math.round(avg * 10 - fillerPenalty / 2), 0, 100)
+      };
+      const allImpr = turns.flatMap((t) => t.evaluation?.improvements || []);
+      const allStr = turns.flatMap((t) => t.evaluation?.strengths || []);
+      const uniq = (arr) => [...new Set(arr)];
+      return Promise.resolve({
+        globalScore: global,
+        verdict: global >= 75 ? "Prêt pour l'entretien" : global >= 50 ? "Presque prêt" : "À retravailler",
+        summary: `Bilan calculé en mode hors ligne sur ${turns.length} réponses. Moyenne de ${avg.toFixed(1)}/10. Ajoutez une clé API Gemini dans les paramètres pour obtenir une analyse détaillée par l'IA.`,
+        criteria,
+        strengths: uniq(allStr).slice(0, 3),
+        improvements: uniq(allImpr).slice(0, 3),
+        recommendations: [
+          "Préparez 3 exemples concrets (réussite, difficulté, travail d'équipe) au format STAR.",
+          "Renseignez-vous sur l'entreprise : activité, valeurs, actualités récentes.",
+          "Entraînez-vous à voix haute en vous chronométrant (1 à 2 minutes par réponse).",
+          "Refaites une session en mode exigeant pour travailler la gestion du stress."
+        ],
+        closing: "Merci pour cet échange, l'entretien est terminé. Je vous laisse découvrir votre bilan."
+      });
+    }
+  };
+
+  function shuffle(arr) {
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    return arr;
+  }
+  function interleave(a, b) {
+    const out = [];
+    for (let i = 0; i < Math.max(a.length, b.length); i++) {
+      if (a[i]) out.push(a[i]);
+      if (b[i]) out.push(b[i]);
+    }
+    return out;
+  }
+
+  return {
+    generatePlan, evaluateAnswer, finalReport, testKey, isOnline, AIError,
+    // Accès direct au moteur hors ligne (utilisé en secours si l'API échoue)
+    __offlinePlan: (setup) => offline.generatePlan(setup),
+    __offlineEval: (setup, turn, allowFollowUp) => offline.evaluateAnswer(setup, turn, allowFollowUp),
+    __offlineReport: (setup, turns, metrics) => offline.finalReport(setup, turns, metrics)
+  };
+})();
