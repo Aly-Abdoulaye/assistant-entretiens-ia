@@ -4,27 +4,71 @@
 (() => {
   const { $, $$, escape: esc, toast, uid, fmtDuration, fmtDate, clock, download, confirm } = IP.util;
 
+  const TIPS = [
+    "Préparez trois histoires au format STAR (Situation, Tâche, Action, Résultat) : une réussite, une difficulté surmontée et un travail d'équipe. Elles répondent à la majorité des questions comportementales.",
+    "Chiffrez vos réussites : « j'ai réduit les délais de 20 % » marque bien plus qu'« j'ai amélioré les délais ».",
+    "Une bonne réponse dure entre 1 et 2 minutes à l'oral. Au-delà, le recruteur décroche ; en deçà, il manque de matière.",
+    "Un silence de deux secondes avant de répondre n'est pas un défaut : c'est le signe que vous réfléchissez.",
+    "Renseignez-vous sur l'entreprise : activité, valeurs, actualités récentes. Citez-en une pendant l'entretien.",
+    "Pour le point faible, choisissez un vrai défaut non rédhibitoire et expliquez ce que vous faites concrètement pour progresser.",
+    "Préparez deux questions à poser à la fin : sur l'équipe, les objectifs du poste ou l'intégration. Cela montre votre intérêt.",
+    "Souriez, même au téléphone : cela s'entend dans la voix et rend votre discours plus chaleureux.",
+    "Reformulez une question complexe avant d'y répondre : vous gagnez du temps et montrez votre écoute.",
+    "Terminez chaque réponse par ce que vous avez appris ou ce que vous apporteriez au poste."
+  ];
+
   /* ---------------- État ---------------- */
   const state = {
     setup: {
       domain: "informatique", customDomain: "", role: "", company: "", level: "junior",
-      count: 5, type: "mixte", style: "neutre", jobOffer: "", cv: "", language: "fr"
+      count: 5, type: "mixte", style: "bienveillant", jobOffer: "", cv: "", language: "fr"
     },
+    step: 1,
     plan: null,
     session: null,
-    live: null,          // état de l'entretien en cours
-    currentReport: null  // session affichée dans le bilan
+    live: null,
+    currentReport: null,
+    currentVideoUrl: null,
+    preview: null,
+    tipIndex: Math.floor(Math.random() * TIPS.length)
   };
+
+  /* ============================================================
+     THÈME, CONFORT
+     ============================================================ */
+  function applyComfort() {
+    const st = IP.storage.getSettings();
+    const theme = st.theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+    document.documentElement.dataset.theme = theme;
+    document.documentElement.style.setProperty("--font-scale", st.fontScale || 1);
+    document.documentElement.classList.toggle("reduce-motion", !!st.reduceMotion);
+    $('meta[name="theme-color"]').setAttribute("content", theme === "dark" ? "#0f1218" : "#f6f5f1");
+  }
+  $("#btn-theme").addEventListener("click", () => {
+    const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+    IP.storage.saveSettings({ theme: next });
+    applyComfort();
+    rerenderCharts();
+  });
+  function rerenderCharts() {
+    const active = $(".screen.active")?.id;
+    if (active === "screen-stats") renderStats();
+    if (active === "screen-report" && state.currentReport) renderReport(state.currentReport, state.currentVideoUrl);
+  }
 
   /* ============================================================
      NAVIGATION
      ============================================================ */
+  const NAV_OF = { home: "home", setup: "train", plan: "train", interview: "train", analyzing: "train", report: "history", history: "history", stats: "stats" };
+
   function show(screen) {
     $$(".screen").forEach((s) => s.classList.remove("active"));
     $(`#screen-${screen}`).classList.add("active");
-    const tab = ["history", "stats"].includes(screen) ? screen : "train";
-    $$(".tab").forEach((t) => t.classList.toggle("active", t.dataset.nav === tab));
+    const nav = NAV_OF[screen];
+    $$(".nav-item, .bottom-nav button").forEach((t) => t.classList.toggle("active", t.dataset.nav === nav));
+    if (screen !== "plan") stopPreview();
     window.scrollTo({ top: 0, behavior: "smooth" });
+    $("#main").focus({ preventScroll: true });
   }
 
   async function navigate(target) {
@@ -33,15 +77,67 @@
       if (!ok) return;
       abortInterview();
     }
-    if (target === "history") { renderHistory(); show("history"); }
+    if (target === "home") { renderHome(); show("home"); }
+    else if (target === "history") { renderHistory(); show("history"); }
     else if (target === "stats") { renderStats(); show("stats"); }
-    else show(state.plan && $("#screen-plan").classList.contains("active") ? "plan" : "setup");
+    else { goStep(1); show("setup"); }
   }
-
   $$("[data-nav]").forEach((b) => b.addEventListener("click", (e) => { e.preventDefault(); navigate(b.dataset.nav); }));
 
   /* ============================================================
-     1. CONFIGURATION
+     ACCUEIL
+     ============================================================ */
+  function greeting() {
+    const h = new Date().getHours();
+    const name = IP.storage.getSettings().userName;
+    const base = h >= 5 && h < 18 ? "Bonjour" : "Bonsoir";
+    return `${base}${name ? " " + name : ""} 👋`;
+  }
+
+  function renderHome() {
+    $("#home-greeting").textContent = greeting();
+    const sessions = IP.storage.getSessions().filter((s) => s.report);
+    const st = IP.analytics.globalStats(sessions);
+    $("#home-stats").innerHTML = `
+      <div class="panel-head"><h3>Votre parcours</h3><button class="link-btn" data-go="stats">Détails →</button></div>
+      ${st.count ? `
+      <div class="mini-stats">
+        <div class="mini-stat"><div class="v">${st.count}</div><div class="l">Entretiens</div></div>
+        <div class="mini-stat"><div class="v">${st.avg}</div><div class="l">Score moyen /100</div></div>
+        <div class="mini-stat"><div class="v">${st.best}</div><div class="l">Meilleur score</div></div>
+        <div class="mini-stat"><div class="v">${fmtDuration(st.totalTime)}</div><div class="l">Entraînement</div></div>
+      </div>` : `<p class="empty-mini">Vos statistiques apparaîtront ici après votre premier entretien. Chaque séance vous rapproche du poste visé 💪</p>`}`;
+    const recent = sessions.slice(0, 3);
+    $("#home-recent").innerHTML = recent.length ? recent.map((s) => {
+      const d = IP.domains.find((x) => x.id === s.setup.domain) || { icon: "•" };
+      return `<div class="recent-item" data-id="${s.id}" tabindex="0" role="button">
+        <span class="r-score ${IP.charts.scoreClass(s.report.globalScore)}">${s.report.globalScore}</span>
+        <div><div class="r-title">${esc(s.roleTitle)}</div><div class="r-meta">${d.icon} ${esc(fmtDate(s.date))}</div></div>
+      </div>`;
+    }).join("") : `<p class="empty-mini">Aucun entretien pour l'instant. Lancez-vous, c'est sans risque !</p>`;
+    $$("#home-recent .recent-item").forEach((el) => {
+      const open = () => openReport(el.dataset.id);
+      el.addEventListener("click", open);
+      el.addEventListener("keydown", (e) => e.key === "Enter" && open());
+    });
+    $$("#home-stats [data-go]").forEach((b) => b.addEventListener("click", () => navigate(b.dataset.go)));
+    $("#home-tip").textContent = TIPS[state.tipIndex % TIPS.length];
+  }
+  $("#btn-next-tip").addEventListener("click", () => { state.tipIndex++; $("#home-tip").textContent = TIPS[state.tipIndex % TIPS.length]; });
+  $("#btn-quick").addEventListener("click", async () => {
+    const last = IP.storage.getSessions()[0];
+    if (last) {
+      fillSetupForm(Object.assign({}, last.setup, { count: 3 }));
+      await preparePlan();
+    } else {
+      fillSetupForm(Object.assign({}, state.setup, { count: 3 }));
+      goStep(1); show("setup");
+      toast("Choisissez votre domaine et votre poste : l'entraînement express comptera 3 questions.", "info");
+    }
+  });
+
+  /* ============================================================
+     CONFIGURATION (ASSISTANT EN 3 ÉTAPES)
      ============================================================ */
   function renderSetupChoices() {
     $("#domain-grid").innerHTML = IP.domains.map((d) => `
@@ -53,14 +149,21 @@
     $("#style-grid").innerHTML = IP.styles.map((s) => `
       <button type="button" class="choice" role="radio" data-style="${s.id}"><strong>${s.emoji} ${esc(s.label)}</strong><span>${esc(s.desc)}</span></button>`).join("");
     $("#level").innerHTML = IP.levels.map((l) => `<option value="${l.id}">${esc(l.label)}</option>`).join("");
-    $("#level").value = state.setup.level;
+    $("#level-seg").innerHTML = IP.levels.map((l) => `<button type="button" role="radio" data-level="${l.id}">${esc(l.label)}</button>`).join("");
 
-    $$("[data-domain]").forEach((b) => b.addEventListener("click", () => selectDomain(b.dataset.domain)));
+    $$("[data-domain]").forEach((b) => b.addEventListener("click", () => {
+      selectDomain(b.dataset.domain);
+      if (b.dataset.domain !== "autre") setTimeout(() => goStep(2), 180);
+      else $("#custom-domain").focus();
+    }));
     $$("[data-type]").forEach((b) => b.addEventListener("click", () => selectOne("type", b.dataset.type)));
     $$("[data-style]").forEach((b) => b.addEventListener("click", () => selectOne("style", b.dataset.style)));
+    $$("[data-level]").forEach((b) => b.addEventListener("click", () => selectOne("level", b.dataset.level)));
     selectDomain(state.setup.domain);
     selectOne("type", state.setup.type);
     selectOne("style", state.setup.style);
+    selectOne("level", state.setup.level);
+    ["#role", "#company", "#custom-domain", "#count", "#language", "#job-offer", "#cv"].forEach((sel) => $(sel).addEventListener("input", () => { readSetup(); renderSummary(); }));
   }
 
   function selectDomain(id) {
@@ -74,15 +177,20 @@
     const d = IP.domains.find((x) => x.id === id);
     $("#role-suggestions").innerHTML = (d.roles || []).map((r) => `<option value="${esc(r)}">`).join("");
     $("#role").placeholder = d.roles.length ? `Ex. : ${d.roles[0]}` : "Ex. : Chargé de projet";
+    $("#role-chips").innerHTML = (d.roles || []).slice(0, 5).map((r) => `<button type="button" class="chip">${esc(r)}</button>`).join("");
+    $$("#role-chips .chip").forEach((c) => c.addEventListener("click", () => { $("#role").value = c.textContent; readSetup(); renderSummary(); }));
+    renderSummary();
   }
 
   function selectOne(kind, id) {
     state.setup[kind] = id;
+    if (kind === "level") $("#level").value = id;
     $$(`[data-${kind}]`).forEach((b) => {
       const on = b.dataset[kind] === id;
       b.classList.toggle("selected", on);
       b.setAttribute("aria-checked", on);
     });
+    renderSummary();
   }
 
   function readSetup() {
@@ -90,7 +198,7 @@
       role: $("#role").value.trim(),
       company: $("#company").value.trim(),
       customDomain: $("#custom-domain").value.trim(),
-      level: $("#level").value,
+      level: $("#level").value || state.setup.level,
       count: Number($("#count").value),
       jobOffer: $("#job-offer").value.trim(),
       cv: $("#cv").value.trim(),
@@ -104,15 +212,70 @@
     $("#role").value = setup.role || "";
     $("#company").value = setup.company || "";
     $("#custom-domain").value = setup.customDomain || "";
-    $("#level").value = setup.level;
     $("#count").value = String(setup.count);
     $("#job-offer").value = setup.jobOffer || "";
     $("#cv").value = setup.cv || "";
     $("#language").value = setup.language || "fr";
     selectDomain(setup.domain);
+    selectOne("level", setup.level);
     selectOne("type", setup.type);
     selectOne("style", setup.style);
   }
+
+  function renderSummary() {
+    const s = state.setup;
+    const d = IP.domains.find((x) => x.id === s.domain);
+    const rows = [
+      ["Domaine", `${d.icon} ${s.domain === "autre" ? (s.customDomain || "À préciser") : d.label}`],
+      ["Poste", s.role || "—"],
+      ["Entreprise", s.company || "—"],
+      ["Niveau", IP.levels.find((l) => l.id === s.level)?.label],
+      ["Type", IP.interviewTypes.find((t) => t.id === s.type)?.label],
+      ["Recruteur", IP.styles.find((x) => x.id === s.style)?.label],
+      ["Durée", `${s.count} questions`],
+      ["Personnalisation", [s.jobOffer && "offre d'emploi", s.cv && "CV"].filter(Boolean).join(" + ") || "—"]
+    ];
+    $("#setup-summary").innerHTML = rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join("");
+  }
+
+  function validateStep(n) {
+    readSetup();
+    if (n === 1 && state.setup.domain === "autre" && !state.setup.customDomain) {
+      toast("Précisez votre domaine pour continuer.", "warning"); $("#custom-domain").focus(); return false;
+    }
+    if (n === 2 && !state.setup.role) {
+      toast("Indiquez le poste visé (ou cliquez sur une suggestion).", "warning"); $("#role").focus(); return false;
+    }
+    return true;
+  }
+
+  function goStep(n) {
+    state.step = n;
+    $$(".wizard-step").forEach((s) => s.classList.toggle("hidden", Number(s.dataset.step) !== n));
+    $$("#stepper li").forEach((li) => {
+      const k = Number(li.dataset.step);
+      li.classList.toggle("current", k === n);
+      li.classList.toggle("done", k < n);
+    });
+    $("#btn-prev").style.visibility = n === 1 ? "hidden" : "visible";
+    $("#btn-next").classList.toggle("hidden", n === 3);
+    $("#btn-prepare").classList.toggle("hidden", n !== 3);
+    if (n === 2) setTimeout(() => $("#role").focus(), 50);
+    renderSummary();
+  }
+
+  $("#btn-next").addEventListener("click", () => { if (validateStep(state.step)) goStep(state.step + 1); });
+  $("#btn-prev").addEventListener("click", () => goStep(Math.max(1, state.step - 1)));
+  $$("#stepper li").forEach((li) => li.addEventListener("click", () => { const k = Number(li.dataset.step); if (k < state.step) goStep(k); }));
+  $("#role").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); $("#btn-next").click(); } });
+
+  $("#setup-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (state.step !== 3) { $("#btn-next").click(); return; }
+    if (!validateStep(1)) return goStep(1);
+    if (!validateStep(2)) return goStep(2);
+    await preparePlan();
+  });
 
   function setBusy(btn, busy, label) {
     btn.disabled = busy;
@@ -121,14 +284,6 @@
     if (sp) sp.classList.toggle("hidden", !busy);
     if (lb && label) lb.textContent = label;
   }
-
-  $("#setup-form").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const setup = readSetup();
-    if (!setup.role) { toast("Indiquez le poste visé.", "warning"); $("#role").focus(); return; }
-    if (setup.domain === "autre" && !setup.customDomain) { toast("Précisez votre domaine.", "warning"); $("#custom-domain").focus(); return; }
-    await preparePlan();
-  });
 
   async function preparePlan() {
     const btn = $("#btn-prepare");
@@ -151,7 +306,7 @@
   }
 
   /* ============================================================
-     2. PLAN
+     SALLE D'ATTENTE
      ============================================================ */
   function renderPlan() {
     const p = state.plan, s = state.setup;
@@ -160,31 +315,29 @@
     $("#plan-meta").textContent = [
       `${domain.icon} ${s.customDomain || domain.label}`,
       IP.levels.find((l) => l.id === s.level).label,
-      IP.interviewTypes.find((t) => t.id === s.type).label,
-      `Recruteur ${IP.styles.find((x) => x.id === s.style).label.toLowerCase()}`,
       `${p.questions.length} questions`,
-      p.source === "ia" ? "Généré par l'IA" : "Mode hors ligne"
+      p.source === "ia" ? "Questions générées par l'IA" : "Mode hors ligne"
     ].join(" · ");
     const reveal = $("#plan-reveal").checked;
     $("#plan-list").innerHTML = p.questions.map((q) => `
       <li><div>
         <span class="eyebrow">${esc(q.category)}</span>
         <p class="q ${reveal ? "" : "blur"}">${esc(q.question)}</p>
-        <span class="tip">💡 ${esc(q.tip)}</span>
+        ${reveal ? `<span class="tip">💡 ${esc(q.tip)}</span>` : ""}
       </div></li>`).join("");
     const st = IP.storage.getSettings();
     $("#opt-handsfree").checked = st.handsFree;
     $("#opt-record").checked = st.recordVideo;
     $("#opt-feedback").checked = st.instantFeedback;
     $("#opt-followups").checked = st.followUps;
-    if (!IP.stt.supported) {
-      $("#opt-handsfree").checked = false;
-      $("#opt-handsfree").disabled = true;
-    }
+    const stt = $("#dev-stt");
+    stt.querySelector("em").textContent = IP.stt.supported ? "Disponible" : "Non supportée (Chrome/Edge)";
+    stt.className = "device " + (IP.stt.supported ? "ok" : "ko");
+    if (!IP.stt.supported) { $("#opt-handsfree").checked = false; $("#opt-handsfree").disabled = true; }
   }
 
   $("#plan-reveal").addEventListener("change", renderPlan);
-  $("#btn-plan-back").addEventListener("click", () => show("setup"));
+  $("#btn-plan-back").addEventListener("click", () => { goStep(3); show("setup"); });
   $("#btn-plan-regen").addEventListener("click", preparePlan);
   ["handsfree:handsFree", "record:recordVideo", "feedback:instantFeedback", "followups:followUps"].forEach((pair) => {
     const [id, key] = pair.split(":");
@@ -192,17 +345,108 @@
   });
   $("#btn-start").addEventListener("click", startInterview);
 
+  /* Test caméra + micro (aperçu + vumètre) */
+  function setDevice(id, ok, text) {
+    const el = $(id);
+    el.className = "device " + (ok ? "ok" : "ko");
+    el.querySelector("em").textContent = text;
+  }
+
+  async function startPreview() {
+    stopPreview();
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+      const v = $("#preview-video");
+      v.srcObject = stream;
+      v.classList.remove("hidden");
+      $("#preview-off").classList.add("hidden");
+      setDevice("#dev-cam", stream.getVideoTracks().length > 0, "Fonctionne ✓");
+      setDevice("#dev-mic", stream.getAudioTracks().length > 0, "Parlez pour tester…");
+      const AC = window.AudioContext || window.webkitAudioContext;
+      let ctx = null, raf = 0, heard = false;
+      if (AC) {
+        ctx = new AC();
+        const src = ctx.createMediaStreamSource(stream);
+        const an = ctx.createAnalyser();
+        an.fftSize = 512;
+        src.connect(an);
+        const data = new Uint8Array(an.fftSize);
+        const bars = $$("#mic-meter i");
+        const loop = () => {
+          an.getByteTimeDomainData(data);
+          let sum = 0;
+          for (let i = 0; i < data.length; i++) { const x = (data[i] - 128) / 128; sum += x * x; }
+          const level = Math.min(1, Math.sqrt(sum / data.length) * 6);
+          bars.forEach((b, i) => {
+            const on = level > i / bars.length;
+            b.classList.toggle("on", on);
+            b.style.height = on ? `${6 + i * 2.5}px` : "4px";
+          });
+          if (level > 0.25 && !heard) { heard = true; setDevice("#dev-mic", true, "Fonctionne ✓"); }
+          raf = requestAnimationFrame(loop);
+        };
+        loop();
+      }
+      state.preview = { stream, ctx, stop: () => cancelAnimationFrame(raf) };
+    } catch (err) {
+      console.warn(err);
+      setDevice("#dev-cam", false, "Accès refusé");
+      setDevice("#dev-mic", false, "Accès refusé");
+      toast("Caméra ou micro inaccessibles. Vous pourrez répondre par écrit.", "warning");
+    }
+  }
+
+  function stopPreview() {
+    if (!state.preview) return;
+    state.preview.stop();
+    state.preview.stream.getTracks().forEach((t) => t.stop());
+    if (state.preview.ctx) state.preview.ctx.close().catch(() => {});
+    state.preview = null;
+    $("#preview-video").srcObject = null;
+    $("#preview-video").classList.add("hidden");
+    $("#preview-off").classList.remove("hidden");
+    $$("#mic-meter i").forEach((b) => { b.classList.remove("on"); b.style.height = "4px"; });
+  }
+
+  $("#btn-test-devices").addEventListener("click", startPreview);
+  $("#btn-hear").addEventListener("click", () => {
+    const name = IP.storage.getSettings().recruiterName || "Alex";
+    IP.tts.speak(`Bonjour, je suis ${name}. Je serai votre recruteur aujourd'hui. Installez-vous confortablement.`, state.setup.language);
+    $("#dev-voice").classList.add("ok");
+  });
+
+  /* Respiration guidée : 4 cycles de 4 s d'inspiration / 4 s d'expiration */
+  let breatheTimer = null;
+  function stopBreathing(label) {
+    clearInterval(breatheTimer); breatheTimer = null;
+    $("#breathe").classList.remove("in");
+    $("#breathe-text").textContent = label || "Prêt ?";
+    $("#btn-breathe").textContent = label ? "🌬️ Recommencer" : "🌬️ Lancer la respiration guidée";
+  }
+  $("#btn-breathe").addEventListener("click", () => {
+    if (breatheTimer) return stopBreathing();
+    let phase = 0;
+    $("#btn-breathe").textContent = "⏹ Arrêter";
+    const tick = () => {
+      if (phase >= 8) return stopBreathing("Bravo 🌿");
+      const inhale = phase % 2 === 0;
+      $("#breathe").classList.toggle("in", inhale);
+      $("#breathe-text").textContent = inhale ? "Inspirez" : "Expirez";
+      phase++;
+    };
+    tick();
+    breatheTimer = setInterval(tick, 4000);
+  });
+
   /* ============================================================
-     3. ENTRETIEN LIVE
+     ENTRETIEN LIVE
      ============================================================ */
   function setRecruiter(mode, text) {
     const r = $("#recruiter");
-    r.classList.toggle("speaking", mode === "speaking");
-    r.classList.toggle("thinking", mode === "thinking");
-    const dot = $("#ai-dot");
-    dot.className = "status-dot " + (mode || "");
+    ["speaking", "thinking", "listening"].forEach((m) => r.classList.toggle(m, mode === m));
+    $("#ai-dot").className = "status-dot " + (mode || "");
     const name = IP.storage.getSettings().recruiterName || "Alex";
-    const labels = { speaking: "parle…", listening: "vous écoute", thinking: "analyse votre réponse…", idle: "attend votre réponse" };
+    const labels = { speaking: "parle…", listening: "vous écoute", thinking: "réfléchit à votre réponse…", idle: "attend votre réponse" };
     $("#ai-status").textContent = text || `${name} ${labels[mode] || ""}`;
   }
 
@@ -215,7 +459,6 @@
     box.scrollTop = box.scrollHeight;
     return div;
   }
-
   function addAI(text) {
     const name = IP.storage.getSettings().recruiterName || "Alex";
     return addMessage("ai", `<b>${esc(name)}</b>${esc(text)}`);
@@ -225,11 +468,13 @@
     const L = state.live;
     const total = state.plan.questions.length;
     const n = Math.min(L.qIndex + 1, total);
-    $("#call-progress-label").textContent = `Question ${n} / ${total}${L.followUp ? " · relance" : ""}`;
-    $("#call-progress").style.width = `${(L.qIndex / total) * 100}%`;
+    $("#call-progress-label").textContent = `Question ${n} sur ${total}${L.followUp ? " · relance" : ""}`;
+    $("#call-steps").innerHTML = state.plan.questions.map((_, i) => `<i class="${i < L.qIndex ? "done" : i === L.qIndex ? "current" : ""}"></i>`).join("");
   }
 
   async function startInterview() {
+    stopPreview();
+    if (breatheTimer) stopBreathing();
     const st = IP.storage.getSettings();
     const opts = {
       camera: $("#opt-camera").checked,
@@ -239,49 +484,53 @@
       followUps: $("#opt-followups").checked
     };
     state.session = {
-      id: uid(),
-      date: Date.now(),
+      id: uid(), date: Date.now(),
       setup: JSON.parse(JSON.stringify(state.setup)),
       roleTitle: state.plan.roleTitle || state.setup.role,
       source: state.plan.source,
       model: state.plan.source === "ia" ? st.model : null,
-      turns: [],
-      hasVideo: false
+      turns: [], hasVideo: false
     };
-    state.live = { qIndex: 0, followUp: null, seconds: 0, timer: null, busy: false, answerMode: "text", turnStart: 0, opts, finished: false };
+    state.live = { qIndex: 0, followUp: null, seconds: 0, timer: null, busy: false, paused: false, answerMode: "text", turnStart: 0, opts, finished: false };
 
     $("#transcript").innerHTML = "";
     $("#answer").value = "";
     updateCount();
     $("#call-role").textContent = state.session.roleTitle;
-    $("#recruiter-name").textContent = `${st.recruiterName || "Alex"} · Recruteur IA`;
+    $("#recruiter-name").textContent = `${st.recruiterName || "Alex"} · Recruteur${state.setup.company ? " · " + state.setup.company : ""}`;
     $("#mode-label").textContent = state.plan.source === "ia" ? `IA · ${st.model}` : "Mode hors ligne";
     $("#q-hint").classList.add("hidden");
+    $("#pause-overlay").classList.add("hidden");
+    $("#ctrl-pause").classList.remove("on");
+    $("#calm-note").textContent = state.setup.style === "exigeant" ? "Restez calme et structuré, vous en êtes capable." : "Prenez votre temps, il n'y a pas de limite.";
     show("interview");
 
-    state.live.timer = setInterval(() => {
-      state.live.seconds++;
-      $("#call-timer").textContent = clock(state.live.seconds);
-    }, 1000);
+    startTimer();
     $("#call-timer").textContent = "00:00";
-
     if (opts.camera) await startCamera(opts.record);
     else updateCameraUI();
 
     updateProgress();
     const intro = state.plan.intro || "Bonjour et bienvenue, commençons l'entretien.";
-    const first = currentQuestion();
     addAI(intro);
     await say(intro);
-    if (!state.live || state.live.finished) return;
-    askQuestion(first);
+    if (!state.live || state.live.finished || state.live.paused) return;
+    askQuestion(currentQuestion());
+  }
+
+  function startTimer() {
+    clearInterval(state.live.timer);
+    state.live.timer = setInterval(() => {
+      if (!state.live || state.live.paused) return;
+      state.live.seconds++;
+      $("#call-timer").textContent = clock(state.live.seconds);
+    }, 1000);
   }
 
   async function startCamera(record) {
     try {
       const stream = await IP.camera.start(record);
-      const v = $("#webcam");
-      v.srcObject = stream;
+      $("#webcam").srcObject = stream;
       if (record && IP.camera.startRecording()) {
         state.session.hasVideo = true;
         $("#pip-rec").classList.remove("hidden");
@@ -302,15 +551,13 @@
 
   function currentQuestion() {
     const L = state.live;
-    if (L.followUp) return L.followUp;
-    return state.plan.questions[L.qIndex];
+    return L.followUp || state.plan.questions[L.qIndex];
   }
 
   function say(text) {
-    const lang = state.setup.language;
-    return IP.tts.speak(text, lang, {
+    return IP.tts.speak(text, state.setup.language, {
       onStart: () => setRecruiter("speaking"),
-      onEnd: () => state.live && !state.live.finished && setRecruiter("idle")
+      onEnd: () => state.live && !state.live.finished && !IP.stt.isListening() && setRecruiter("idle")
     });
   }
 
@@ -320,13 +567,15 @@
     $("#q-category").textContent = q.isFollowUp ? `${q.category} · Relance` : q.category;
     $("#q-text").textContent = q.question;
     $("#q-hint").classList.add("hidden");
+    $("#ctrl-hint").classList.remove("on");
     $("#q-hint").textContent = "💡 " + (q.tip || "Structurez votre réponse : contexte, action, résultat.");
     const isLast = !q.isFollowUp && L.qIndex === state.plan.questions.length - 1;
-    $("#btn-send .btn-label").textContent = isLast ? "Envoyer et terminer" : "Envoyer";
+    $("#btn-send .btn-label").textContent = isLast ? "Envoyer et terminer" : "Envoyer ma réponse";
     if (preface) addAI(preface);
     addAI(q.question);
+    L.asked = true;
     await say(preface ? `${preface} ${q.question}` : q.question);
-    if (!state.live || L.finished || L.busy) return;
+    if (!state.live || L.finished || L.busy || L.paused) return;
     L.turnStart = Date.now();
     IP.stt.resetTimer();
     L.answerMode = "text";
@@ -346,7 +595,7 @@
       onState: (on) => updateMicUI(on),
       onError: (m) => toast(m, "error")
     });
-    if (ok) state.live && (state.live.answerMode = "voice");
+    if (ok && state.live) state.live.answerMode = "voice";
   }
 
   function updateMicUI(on) {
@@ -354,7 +603,7 @@
     $("#btn-mic").setAttribute("aria-pressed", on);
     $("#listening-label").classList.toggle("hidden", !on);
     $("#pip").classList.toggle("speaking-user", on);
-    if (state.live && !state.live.finished && !state.live.busy) setRecruiter(on ? "listening" : "idle");
+    if (state.live && !state.live.finished && !state.live.busy && !state.live.paused) setRecruiter(on ? "listening" : "idle");
   }
 
   $("#btn-mic").addEventListener("click", () => {
@@ -368,7 +617,7 @@
   }
   $("#answer").addEventListener("input", updateCount);
   $("#answer").addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); submitAnswer(); }
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); submitAnswer(false); }
   });
 
   /* ---------- Contrôles d'appel ---------- */
@@ -381,37 +630,71 @@
     const on = !IP.tts.isEnabled();
     IP.tts.setEnabled(on);
     $("#ctrl-voice").classList.toggle("off", !on);
-    toast(on ? "Voix du recruteur activée." : "Voix du recruteur coupée (texte uniquement).", "info");
+    toast(on ? "Voix du recruteur activée." : "Voix du recruteur coupée : les questions restent affichées.", "info");
     if (!on && state.live) setRecruiter("idle");
   });
   $("#ctrl-repeat").addEventListener("click", () => {
-    if (!state.live || state.live.busy) return;
+    if (!state.live || state.live.busy || state.live.paused) return;
     IP.stt.stop();
     say(currentQuestion().question);
   });
   $("#ctrl-hint").addEventListener("click", () => {
-    $("#q-hint").classList.toggle("hidden");
+    const hidden = $("#q-hint").classList.toggle("hidden");
+    $("#ctrl-hint").classList.toggle("on", !hidden);
     if (state.live) state.live.hintUsed = true;
   });
+  $("#ctrl-pause").addEventListener("click", () => togglePause(true));
+  $("#btn-resume").addEventListener("click", () => togglePause(false));
+
+  function togglePause(pause) {
+    const L = state.live;
+    if (!L || L.finished || L.paused === pause) return;
+    L.paused = pause;
+    $("#pause-overlay").classList.toggle("hidden", !pause);
+    $("#ctrl-pause").classList.toggle("on", pause);
+    if (pause) {
+      IP.stt.stop(); IP.tts.stop();
+      L.pausedAt = Date.now();
+      setRecruiter("idle", "Entretien en pause");
+      $("#btn-resume").focus();
+    } else {
+      if (L.turnStart && L.pausedAt) L.turnStart += Date.now() - L.pausedAt;
+      setRecruiter("idle");
+      // Si la pause est intervenue avant que la question soit posée en entier, on la repose
+      if (!L.busy && !L.turnStart) askQuestion(currentQuestion());
+      else $("#answer").focus();
+    }
+  }
+
   $("#ctrl-end").addEventListener("click", async () => {
     if (!state.live || state.live.finished) return;
     const answered = state.session.turns.filter((t) => t.answer).length;
     if (!answered) {
-      const ok = await confirm("Quitter l'entretien ?", "Vous n'avez répondu à aucune question : rien ne sera enregistré.", "Quitter");
-      if (ok) { abortInterview(); show("setup"); }
+      const ok = await confirm("Quitter l'entretien ?", "Vous n'avez répondu à aucune question : rien ne sera enregistré. Vous pourrez recommencer quand vous voulez.", "Quitter");
+      if (ok) { abortInterview(); renderHome(); show("home"); }
       return;
     }
-    const ok = await confirm("Terminer l'entretien ?", `Vous avez répondu à ${answered} question(s). Le bilan sera calculé sur ces réponses.`, "Terminer et voir le bilan");
+    const ok = await confirm("Terminer l'entretien ?", `Vous avez répondu à ${answered} question(s). Le bilan sera calculé sur ces réponses.`, "Terminer et voir mon bilan");
     if (ok) finishInterview();
   });
   $("#btn-send").addEventListener("click", () => submitAnswer(false));
   $("#btn-skip").addEventListener("click", () => submitAnswer(true));
 
+  /* Raccourcis clavier pendant l'entretien */
+  document.addEventListener("keydown", (e) => {
+    if (!state.live || state.live.finished || !$("#screen-interview").classList.contains("active")) return;
+    if (e.target.matches("textarea, input, select") || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (document.querySelector("dialog[open]")) return;
+    const map = { m: "#btn-mic", r: "#ctrl-repeat", h: "#ctrl-hint", c: "#ctrl-cam", p: state.live.paused ? "#btn-resume" : "#ctrl-pause" };
+    const sel = map[e.key.toLowerCase()];
+    if (sel) { e.preventDefault(); $(sel).click(); }
+  });
+
   /* ---------- Envoi d'une réponse ---------- */
-  async function submitAnswer(skip = false) {
+  async function submitAnswer(skip) {
     skip = skip === true;
     const L = state.live;
-    if (!L || L.busy || L.finished) return;
+    if (!L || L.busy || L.finished || L.paused) return;
     const text = $("#answer").value.trim();
     if (!skip && !text) { toast("Votre réponse est vide. Écrivez ou dictez-la, ou cliquez sur « Passer ».", "warning"); return; }
 
@@ -420,10 +703,7 @@
     L.busy = true;
     const q = currentQuestion();
     const turn = {
-      category: q.category,
-      question: q.question,
-      tip: q.tip,
-      keyPoints: q.keyPoints || [],
+      category: q.category, question: q.question, tip: q.tip, keyPoints: q.keyPoints || [],
       isFollowUp: !!q.isFollowUp,
       answer: skip ? "" : text,
       mode: L.answerMode,
@@ -434,16 +714,14 @@
     L.hintUsed = false;
     $("#answer").value = "";
     updateCount();
-
-    const sendBtn = $("#btn-send");
-    setBusy(sendBtn, true);
+    setBusy($("#btn-send"), true);
     $("#btn-skip").disabled = true;
 
     if (skip) {
-      addMessage("user", `<b>Vous</b><em class="muted">Question passée</em>`);
+      addMessage("user", `<b>Vous</b><em>Question passée</em>`);
       turn.evaluation = { score: 0, reaction: "Pas de souci, passons à la suite.", feedback: "Question passée sans réponse.", strengths: [], improvements: ["Préparez une réponse à ce type de question."], idealAnswer: turn.tip || "", followUp: "" };
     } else {
-      addMessage("user", `<b>Vous ${turn.mode === "voice" ? "🎙️" : "⌨️"}</b>${esc(text)}`);
+      addMessage("user", `<b>Vous${turn.mode === "voice" ? " · à l'oral" : ""}</b>${esc(text)}`);
       setRecruiter("thinking");
       const typing = addMessage("ai", `<span class="typing"><i></i><i></i><i></i></span>`);
       const allowFollowUp = L.opts.followUps && !turn.isFollowUp;
@@ -456,36 +734,30 @@
         turn.evaluation.offline = true;
       }
       typing.remove();
-      if (!state.live || L.finished) return; // entretien abandonné pendant l'analyse
+      if (!state.live || L.finished) return;
       if (L.opts.feedback) renderEvalMessage(turn.evaluation);
     }
     state.session.turns.push(turn);
-
-    setBusy(sendBtn, false);
+    setBusy($("#btn-send"), false);
     $("#btn-skip").disabled = false;
     L.busy = false;
+    L.turnStart = 0;
 
-    // Question suivante : relance éventuelle, sinon question suivante du plan
     const ev = turn.evaluation;
     if (!skip && ev.followUp && L.opts.followUps && !turn.isFollowUp) {
       L.followUp = { category: q.category, question: ev.followUp, tip: q.tip, keyPoints: q.keyPoints, isFollowUp: true };
-      askQuestion(L.followUp, ev.reaction);
+      if (!L.paused) askQuestion(L.followUp, ev.reaction);
       return;
     }
     L.followUp = null;
     L.qIndex++;
-    if (L.qIndex >= state.plan.questions.length) {
-      $("#call-progress").style.width = "100%";
-      finishInterview(ev.reaction);
-      return;
-    }
-    askQuestion(state.plan.questions[L.qIndex], ev.reaction);
+    if (L.qIndex >= state.plan.questions.length) { finishInterview(ev.reaction); return; }
+    if (!L.paused) askQuestion(state.plan.questions[L.qIndex], ev.reaction);
   }
 
   function renderEvalMessage(ev) {
-    const color = IP.charts.scoreColor(ev.score * 10);
     addMessage("eval", `
-      <div class="eval-head"><strong>Retour du coach</strong><span class="score-chip" style="background:${color}">${ev.score}/10</span></div>
+      <div class="eval-head"><strong>💬 Retour du coach</strong><span class="score-chip ${IP.charts.scoreClass(ev.score * 10)}">${ev.score}/10</span></div>
       <div>${esc(ev.feedback)}</div>
       ${ev.improvements?.length ? `<ul>${ev.improvements.slice(0, 2).map((i) => `<li>${esc(i)}</li>`).join("")}</ul>` : ""}`);
   }
@@ -517,8 +789,7 @@
     $("#webcam").srcObject = null;
     $("#pip-rec").classList.add("hidden");
     show("analyzing");
-    $("#analyzing-step").textContent = IP.ai.isOnline() && state.session.source === "ia"
-      ? "Le recruteur IA rédige votre bilan personnalisé…" : "Calcul de votre bilan…";
+    $("#analyzing-step").textContent = state.session.source === "ia" ? "Le recruteur rédige votre bilan personnalisé…" : "Calcul de votre bilan…";
 
     const s = state.session;
     s.metrics = IP.analytics.sessionMetrics(s.turns, L.seconds, s.setup.language);
@@ -549,24 +820,41 @@
   }
 
   /* ============================================================
-     4. BILAN
+     BILAN
      ============================================================ */
-  function verdictClass(score) { return score >= 75 ? "good" : score >= 50 ? "warn" : "bad"; }
+  function banner(score, prev) {
+    let emoji, title, text;
+    if (score >= 75) { emoji = "🏆"; title = "Excellent travail !"; text = "Vous êtes prêt à briller en entretien. Continuez à vous entraîner pour garder ce niveau."; }
+    else if (score >= 50) { emoji = "🌱"; title = "Vous êtes sur la bonne voie."; text = "Quelques ajustements et vous serez prêt. Concentrez-vous sur les axes ci-dessous."; }
+    else { emoji = "💪"; title = "Chaque entraînement compte."; text = "C'est en s'exerçant qu'on progresse. Suivez le plan d'action et refaites une session."; }
+    if (typeof prev === "number") {
+      const d = score - prev;
+      text += d > 0 ? ` +${d} points par rapport à votre précédent entretien dans ce domaine 🎉` : d < 0 ? ` (${d} points par rapport à la dernière fois : c'est normal de fluctuer.)` : "";
+    }
+    return `<div class="report-banner"><span class="emoji">${emoji}</span><div><strong>${title}</strong><p>${esc(text)}</p></div></div>`;
+  }
+
+  function openReport(id) {
+    const s = IP.storage.getSession(id);
+    if (s) { renderReport(s); show("report"); }
+  }
 
   async function renderReport(s, videoUrl) {
     state.currentReport = s;
     const r = s.report, m = s.metrics || {};
     const domain = IP.domains.find((d) => d.id === s.setup.domain) || { icon: "", label: s.setup.domain };
     const crit = IP.config.criteria;
-    const list = (arr, cls) => `<ul class="${cls}">${(arr || []).map((x) => `<li>${esc(x)}</li>`).join("") || "<li>—</li>"}</ul>`;
+    const list = (arr, cls) => `<ul class="${cls}">${(arr || []).map((x) => `<li><span>${esc(x)}</span></li>`).join("") || "<li>—</li>"}</ul>`;
+    const prev = IP.storage.getSessions().filter((x) => x.report && x.id !== s.id && x.setup.domain === s.setup.domain && x.date < s.date)[0];
 
     $("#report").innerHTML = `
+      ${banner(r.globalScore, prev?.report.globalScore)}
       <div class="report-grid">
         <div class="card report-hero">
           <span class="eyebrow">Score de préparation</span>
           <div id="r-gauge"></div>
-          <span class="verdict ${verdictClass(r.globalScore)}">${esc(r.verdict)}</span>
-          <div id="r-radar" style="width:100%"></div>
+          <span class="verdict ${IP.charts.scoreClass(r.globalScore)}">${esc(r.verdict)}</span>
+          <p class="muted small">${r.globalScore >= 75 ? "Vous êtes prêt pour le vrai entretien." : r.globalScore >= 50 ? "Encore un peu d'entraînement et ce sera parfait." : "Refaites une session après avoir suivi le plan d'action."}</p>
         </div>
         <div class="card report-main">
           <span class="eyebrow">Bilan d'entretien · ${esc(fmtDate(s.date))}</span>
@@ -576,49 +864,49 @@
           <div class="metric-grid">
             <div class="metric"><div class="v">${fmtDuration(m.duration)}</div><div class="l">Durée de l'entretien</div></div>
             <div class="metric"><div class="v">${m.answered ?? 0}/${s.turns.length}</div><div class="l">Réponses données</div></div>
-            <div class="metric"><div class="v">${m.avgWords ?? 0}</div><div class="l">Mots par réponse (moy.)</div></div>
-            <div class="metric"><div class="v">${m.avgResponseSec ? fmtDuration(m.avgResponseSec) : "—"}</div><div class="l">Temps de réponse (moy.)</div></div>
+            <div class="metric"><div class="v">${m.avgWords ?? 0}</div><div class="l">Mots par réponse</div></div>
+            <div class="metric"><div class="v">${m.avgResponseSec ? fmtDuration(m.avgResponseSec) : "—"}</div><div class="l">Temps de réponse moyen</div></div>
             <div class="metric"><div class="v">${m.wpm ?? "—"}</div><div class="l">Débit oral (mots/min)</div></div>
             <div class="metric"><div class="v">${m.fillerCount ?? 0}</div><div class="l">Mots de remplissage</div></div>
-            <div class="metric"><div class="v">${m.voiceShare ?? 0}%</div><div class="l">Réponses à l'oral</div></div>
-            <div class="metric"><div class="v">${m.totalWords ?? 0}</div><div class="l">Mots prononcés / écrits</div></div>
+            <div class="metric"><div class="v">${m.voiceShare ?? 0} %</div><div class="l">Réponses à l'oral</div></div>
+            <div class="metric"><div class="v">${m.totalWords ?? 0}</div><div class="l">Mots au total</div></div>
           </div>
           <div class="report-actions">
-            <button class="btn btn-primary" data-act="new">＋ Nouvel entretien</button>
-            <button class="btn" data-act="retry">↻ Refaire cet entretien</button>
-            <button class="btn btn-ghost" data-act="print">🖨 Exporter en PDF</button>
-            <button class="btn btn-ghost" data-act="json">⬇ JSON</button>
-            ${s.hasVideo ? `<button class="btn btn-ghost" data-act="video">🎬 Télécharger la vidéo</button>` : ""}
+            <button class="btn btn-primary" data-act="retry">↻ Refaire cet entretien</button>
+            <button class="btn btn-soft" data-act="new">＋ Nouvel entretien</button>
+            <button class="btn btn-ghost" data-act="print">Exporter en PDF</button>
+            <button class="btn btn-ghost" data-act="json">JSON</button>
+            ${s.hasVideo ? `<button class="btn btn-ghost" data-act="video">Télécharger la vidéo</button>` : ""}
           </div>
         </div>
       </div>
 
-      <div class="report-row">
-        <div class="card panel"><h3>💪 Points forts</h3>${list(r.strengths, "list-good")}</div>
-        <div class="card panel"><h3>🎯 Axes d'amélioration</h3>${list(r.improvements, "list-bad")}</div>
+      <div class="report-row three">
+        <div class="card panel"><h3>💪 Ce qui a bien fonctionné</h3>${list(r.strengths, "list-good")}</div>
+        <div class="card panel"><h3>🎯 À travailler</h3>${list(r.improvements, "list-bad")}</div>
+        <div class="card panel"><h3>🧭 Votre plan d'action</h3>${list(r.recommendations, "list-reco")}</div>
       </div>
       <div class="report-row">
-        <div class="card panel"><h3>🧭 Plan d'action recommandé</h3>${list(r.recommendations, "list-reco")}</div>
-        <div class="card panel"><h3>📈 Score par question</h3><div id="r-columns"></div></div>
+        <div class="card panel"><h3>🧠 Vos compétences</h3><div id="r-radar"></div></div>
+        <div class="card panel"><h3>📊 Score par question</h3><div id="r-columns"></div></div>
       </div>
       <div class="card panel video-review hidden" id="r-video" style="margin-top:16px"><h3>🎬 Revoir ma prestation</h3><video controls playsinline></video></div>
       <div class="card panel" style="margin-top:16px">
-        <h3>🗒 Détail des réponses</h3>
+        <h3>🗒 Détail de vos réponses</h3>
         ${s.turns.map((t, i) => {
           const ev = t.evaluation || {};
-          const color = IP.charts.scoreColor((ev.score || 0) * 10);
           return `
           <details class="qa">
             <summary>
-              <span class="score-chip" style="background:${color}">${ev.score ?? 0}/10</span>
+              <span class="score-chip ${IP.charts.scoreClass((ev.score || 0) * 10)}">${ev.score ?? 0}/10</span>
               <span class="q"><span class="cat">${i + 1}. ${esc(t.category)}${t.isFollowUp ? '<span class="followup-tag">RELANCE</span>' : ""}</span>${esc(t.question)}</span>
               <span class="muted small">${t.mode === "voice" ? "🎙️" : "⌨️"} ${t.responseSec ? fmtDuration(t.responseSec) : ""}</span>
             </summary>
             <div class="qa-body">
               <div class="block"><h5>Votre réponse</h5>${t.answer ? esc(t.answer) : "<em>Pas de réponse</em>"}</div>
               <div class="block"><h5>Analyse</h5>${esc(ev.feedback || "")}
-                ${ev.strengths?.length ? `<ul class="list-good" style="margin-top:8px">${ev.strengths.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
-                ${ev.improvements?.length ? `<ul class="list-bad" style="margin-top:8px">${ev.improvements.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
+                ${ev.strengths?.length ? `<ul class="list-good" style="margin-top:8px">${ev.strengths.map((x) => `<li><span>${esc(x)}</span></li>`).join("")}</ul>` : ""}
+                ${ev.improvements?.length ? `<ul class="list-bad" style="margin-top:8px">${ev.improvements.map((x) => `<li><span>${esc(x)}</span></li>`).join("")}</ul>` : ""}
               </div>
               ${ev.idealAnswer ? `<div class="block ideal"><h5>Exemple de bonne réponse</h5>${esc(ev.idealAnswer)}</div>` : ""}
             </div>
@@ -629,24 +917,22 @@
     IP.charts.gauge($("#r-gauge"), r.globalScore);
     IP.charts.radar($("#r-radar"), crit.map((c) => r.criteria?.[c.id] ?? 0), crit.map((c) => c.label));
     IP.charts.columns($("#r-columns"), s.turns.map((t, i) => ({ value: t.evaluation?.score ?? 0, short: `Q${i + 1}`, label: t.question })));
-
     $$("#report [data-act]").forEach((b) => b.addEventListener("click", () => reportAction(b.dataset.act)));
 
     let url = videoUrl;
     if (!url && s.hasVideo) {
       try { const blob = await IP.storage.getVideo(s.id); if (blob) url = URL.createObjectURL(blob); } catch (_) {}
     }
+    state.currentVideoUrl = url || null;
     if (url) {
-      const box = $("#r-video");
-      box.classList.remove("hidden");
-      box.querySelector("video").src = url;
-      state.currentVideoUrl = url;
-    } else state.currentVideoUrl = null;
+      $("#r-video").classList.remove("hidden");
+      $("#r-video video").src = url;
+    }
   }
 
   async function reportAction(act) {
     const s = state.currentReport;
-    if (act === "new") { state.plan = null; show("setup"); }
+    if (act === "new") { state.plan = null; goStep(1); show("setup"); }
     else if (act === "retry") { fillSetupForm(s.setup); await preparePlan(); }
     else if (act === "print") { $$("#report details.qa").forEach((d) => (d.open = true)); window.print(); }
     else if (act === "json") download(`entretien-${slug(s.roleTitle)}-${new Date(s.date).toISOString().slice(0, 10)}.json`, JSON.stringify(s, null, 2));
@@ -655,11 +941,10 @@
       download(`entretien-${slug(s.roleTitle)}.${blob.type.includes("mp4") ? "mp4" : "webm"}`, blob);
     }
   }
-
   function slug(t) { return String(t || "session").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40); }
 
   /* ============================================================
-     5. HISTORIQUE
+     HISTORIQUE
      ============================================================ */
   function renderHistory() {
     const sel = $("#history-domain");
@@ -676,39 +961,37 @@
     const box = $("#history-list");
     if (!list.length) {
       const none = !IP.storage.getSessions().length;
-      box.innerHTML = `<div class="card empty"><div class="big">🗂️</div><p>${none ? "Aucun entretien pour le moment. Lancez votre premier entraînement !" : "Aucun résultat pour ces filtres."}</p>${none ? '<button class="btn btn-primary" data-go="train">Commencer un entretien</button>' : ""}</div>`;
+      box.innerHTML = `<div class="card empty"><div class="big">🗂️</div><p>${none ? "Aucun entretien pour le moment. Votre premier entraînement vous attend !" : "Aucun résultat pour ces filtres."}</p>${none ? '<button class="btn btn-primary" data-go="train">Commencer un entretien</button>' : ""}</div>`;
       const go = box.querySelector("[data-go]");
       if (go) go.addEventListener("click", () => navigate("train"));
       return;
     }
     box.innerHTML = list.map((s) => {
       const d = IP.domains.find((x) => x.id === s.setup.domain) || { icon: "•", label: s.setup.domain };
-      const c = IP.charts.scoreColor(s.report.globalScore);
       return `
-      <div class="card h-item" data-id="${s.id}" tabindex="0">
-        <div class="h-score" style="color:${c};border-color:${c}">${s.report.globalScore}</div>
+      <div class="card h-item" data-id="${s.id}" tabindex="0" role="button">
+        <div class="h-score ${IP.charts.scoreClass(s.report.globalScore)}">${s.report.globalScore}</div>
         <div>
           <div class="h-title">${esc(s.roleTitle)}${s.setup.company ? ` <span class="muted">· ${esc(s.setup.company)}</span>` : ""}</div>
           <div class="h-meta">
             <span>${d.icon} ${esc(s.setup.customDomain || d.label)}</span>
-            <span>📅 ${esc(fmtDate(s.date))}</span>
-            <span>⏱ ${fmtDuration(s.metrics?.duration)}</span>
-            <span>❓ ${s.turns.length} questions</span>
+            <span>${esc(fmtDate(s.date))}</span>
+            <span>${fmtDuration(s.metrics?.duration)}</span>
+            <span>${s.turns.length} questions</span>
             <span>${esc(s.report.verdict)}</span>
             ${s.hasVideo ? "<span>🎬 vidéo</span>" : ""}
           </div>
         </div>
         <div class="h-actions">
-          <button class="btn btn-ghost" data-open="${s.id}">Voir le bilan</button>
+          <button class="btn btn-soft btn-sm" data-open="${s.id}">Voir le bilan</button>
           <button class="icon-btn" data-del="${s.id}" title="Supprimer" aria-label="Supprimer">🗑</button>
         </div>
       </div>`;
     }).join("");
 
     $$("#history-list .h-item").forEach((el) => {
-      const open = () => { const s = IP.storage.getSession(el.dataset.id); if (s) { renderReport(s); show("report"); } };
-      el.addEventListener("click", (e) => { if (!e.target.closest("[data-del]")) open(); });
-      el.addEventListener("keydown", (e) => { if (e.key === "Enter") open(); });
+      el.addEventListener("click", (e) => { if (!e.target.closest("[data-del]")) openReport(el.dataset.id); });
+      el.addEventListener("keydown", (e) => { if (e.key === "Enter") openReport(el.dataset.id); });
     });
     $$("#history-list [data-del]").forEach((b) => b.addEventListener("click", async (e) => {
       e.stopPropagation();
@@ -733,9 +1016,7 @@
       const n = IP.storage.importSessions(JSON.parse(await f.text()));
       toast(`${n} entretien(s) importé(s).`, "success");
       renderHistory();
-    } catch (err) {
-      toast("Fichier invalide : " + err.message, "error");
-    }
+    } catch (err) { toast("Fichier invalide : " + err.message, "error"); }
     e.target.value = "";
   });
   $("#btn-clear").addEventListener("click", async () => {
@@ -747,17 +1028,19 @@
   });
 
   /* ============================================================
-     6. STATISTIQUES
+     PROGRESSION (STATISTIQUES)
      ============================================================ */
   function renderStats() {
-    const st = IP.analytics.globalStats(IP.storage.getSessions());
+    const sessions = IP.storage.getSessions();
+    const st = IP.analytics.globalStats(sessions);
     const box = $("#stats");
     if (!st.count) {
-      box.innerHTML = `<div class="card empty"><div class="big">📊</div><p>Vos statistiques apparaîtront après votre premier entretien.</p><button class="btn btn-primary" data-go="train">Commencer un entretien</button></div>`;
+      box.innerHTML = `<div class="card empty"><div class="big">📈</div><p>Votre courbe de progression apparaîtra après votre premier entretien.</p><button class="btn btn-primary" data-go="train">Commencer un entretien</button></div>`;
       box.querySelector("[data-go]").addEventListener("click", () => navigate("train"));
       return;
     }
     const prog = st.progression;
+    const byDate = new Map(sessions.map((s) => [s.date, s]));
     box.innerHTML = `
       <div class="kpis">
         <div class="card kpi"><div class="v">${st.count}</div><div class="l">Entretiens réalisés</div></div>
@@ -768,20 +1051,20 @@
         <div class="card kpi"><div class="v">${fmtDuration(st.totalTime)}</div><div class="l">Temps d'entraînement</div></div>
       </div>
       <div class="stats-grid">
-        <div class="card panel"><h3>📈 Évolution du score global</h3><div id="s-line"></div></div>
-        <div class="card panel"><h3>🧠 Compétences moyennes</h3><div id="s-radar"></div></div>
+        <div class="card panel"><h3>Évolution du score global</h3><div id="s-line"></div></div>
+        <div class="card panel"><h3>Compétences moyennes</h3><div id="s-radar"></div></div>
       </div>
       <div class="stats-grid">
-        <div class="card panel"><h3>🏢 Score moyen par domaine</h3><div id="s-domains"></div></div>
-        <div class="card panel"><h3>🎯 Thèmes à travailler en priorité</h3><div id="s-weak"></div>
-          <p class="muted small" style="margin-top:12px">Moyenne de vos notes par catégorie de question (sur 10). Mots de remplissage moyens par entretien : <strong>${st.avgFillers}</strong>.</p></div>
+        <div class="card panel"><h3>Score moyen par domaine</h3><div id="s-domains"></div></div>
+        <div class="card panel"><h3>Thèmes à travailler en priorité</h3><div id="s-weak"></div>
+          <p class="muted small" style="margin-top:12px">Moyenne de vos notes par catégorie de question (sur 10). Mots de remplissage par entretien : <strong>${st.avgFillers}</strong> en moyenne.</p></div>
       </div>
       <div class="card panel">
-        <h3>📋 Tableau des sessions</h3>
+        <h3>Toutes les sessions</h3>
         <div style="overflow-x:auto"><table class="table">
           <thead><tr><th>Date</th><th>Poste</th><th>Domaine</th><th class="num">Questions</th><th class="num">Durée</th><th class="num">Score</th></tr></thead>
           <tbody>${st.timeline.slice().reverse().map((p) => {
-            const s = IP.storage.getSessions().find((x) => x.date === p.date);
+            const s = byDate.get(p.date);
             const d = IP.domains.find((x) => x.id === s.setup.domain);
             return `<tr><td>${esc(fmtDate(s.date))}</td><td>${esc(s.roleTitle)}</td><td>${d ? d.icon + " " + esc(d.label) : ""}</td><td class="num">${s.turns.length}</td><td class="num">${fmtDuration(s.metrics?.duration)}</td><td class="num"><strong>${s.report.globalScore}</strong></td></tr>`;
           }).join("")}</tbody>
@@ -790,7 +1073,7 @@
     IP.charts.line($("#s-line"), st.timeline);
     const crit = IP.config.criteria;
     IP.charts.radar($("#s-radar"), crit.map((c) => st.criteria[c.id]), crit.map((c) => c.label));
-    IP.charts.hbars($("#s-domains"), st.byDomain.map((d) => ({ label: `${d.icon} ${d.label}`, value: d.avg, note: `${d.n} entretien(s)` })), { suffix: "" });
+    IP.charts.hbars($("#s-domains"), st.byDomain.map((d) => ({ label: `${d.icon} ${d.label}`, value: d.avg, note: `${d.n} entretien(s)` })));
     IP.charts.hbars($("#s-weak"), st.weakest.map((c) => ({ label: c.category, value: Math.round(c.avg * 10) / 10, note: `${c.n} réponse(s)` })), { max: 10, suffix: "/10" });
   }
 
@@ -799,15 +1082,16 @@
      ============================================================ */
   function refreshBadge() {
     const st = IP.storage.getSettings();
-    const b = $("#ai-badge");
-    b.textContent = st.apiKey ? "IA connectée" : "Hors ligne";
-    b.className = "badge " + (st.apiKey ? "badge-ai" : "badge-muted");
+    $("#ai-status-card").classList.toggle("on", !!st.apiKey);
+    $("#ai-badge").textContent = st.apiKey ? "IA connectée" : "Mode hors ligne";
+    $("#ai-badge-sub").textContent = st.apiKey ? st.model : "Ajoutez une clé pour l'IA";
     $("#mode-hint").innerHTML = st.apiKey
-      ? `✅ IA activée (${esc(st.model)}) : questions personnalisées et évaluation détaillée.`
-      : `⚠️ Mode hors ligne : banque de questions et évaluation simplifiée. <a href="#" id="open-settings-link">Ajoutez une clé API Gemini gratuite</a> pour l'IA complète.`;
+      ? `✅ IA activée : questions sur mesure et évaluation détaillée.`
+      : `Mode hors ligne : questions types et évaluation simplifiée. <a href="#" id="open-settings-link">Activer l'IA</a>`;
     const link = $("#open-settings-link");
     if (link) link.addEventListener("click", (e) => { e.preventDefault(); openSettings(); });
   }
+  $("#ai-status-card").addEventListener("click", () => openSettings());
 
   function fillVoices() {
     const sel = $("#set-voice");
@@ -828,8 +1112,12 @@
     $("#set-model").innerHTML = models.map((m) => `<option value="${esc(m.id)}">${esc(m.label)}</option>`).join("");
     $("#set-model").value = st.model;
     $("#set-name").value = st.recruiterName;
+    $("#set-username").value = st.userName || "";
     $("#set-rate").value = st.voiceRate;
     $("#rate-val").textContent = `×${Number(st.voiceRate).toFixed(2)}`;
+    $("#set-font").value = st.fontScale || 1;
+    $("#font-val").textContent = `${Math.round((st.fontScale || 1) * 100)} %`;
+    $("#set-motion").checked = !!st.reduceMotion;
     $("#key-status").textContent = "";
     fillVoices();
     $("#settings").showModal();
@@ -837,6 +1125,10 @@
 
   $("#btn-settings").addEventListener("click", openSettings);
   $("#set-rate").addEventListener("input", (e) => ($("#rate-val").textContent = `×${Number(e.target.value).toFixed(2)}`));
+  $("#set-font").addEventListener("input", (e) => {
+    $("#font-val").textContent = `${Math.round(e.target.value * 100)} %`;
+    document.documentElement.style.setProperty("--font-scale", e.target.value);
+  });
   $("#btn-toggle-key").addEventListener("click", () => ($("#set-key").type = $("#set-key").type === "password" ? "text" : "password"));
   $("#btn-test-key").addEventListener("click", async () => {
     const key = $("#set-key").value.trim();
@@ -866,15 +1158,20 @@
     IP.tts.speak(isEn ? "Hello, I'm your interviewer. Shall we begin?" : "Bonjour, je suis votre recruteur. Êtes-vous prêt à commencer ?", isEn ? "en" : "fr");
   });
   $("#settings").addEventListener("close", () => {
-    if ($("#settings").returnValue !== "save") return;
+    if ($("#settings").returnValue !== "save") { applyComfort(); return; }
     IP.storage.saveSettings({
       apiKey: $("#set-key").value.trim(),
       model: $("#set-model").value || IP.config.defaultModel,
       recruiterName: $("#set-name").value.trim() || "Alex",
+      userName: $("#set-username").value.trim(),
       voiceRate: Number($("#set-rate").value),
-      voiceName: $("#set-voice").value
+      voiceName: $("#set-voice").value,
+      fontScale: Number($("#set-font").value),
+      reduceMotion: $("#set-motion").checked
     });
+    applyComfort();
     refreshBadge();
+    if ($("#screen-home").classList.contains("active")) renderHome();
     toast("Paramètres enregistrés.", "success");
   });
 
@@ -885,7 +1182,10 @@
     if (state.live && !state.live.finished) { e.preventDefault(); e.returnValue = ""; }
   });
 
+  applyComfort();
   renderSetupChoices();
+  goStep(1);
   refreshBadge();
+  renderHome();
   if (!IP.stt.supported) $("#btn-mic").title = "Dictée vocale non supportée par ce navigateur (utilisez Chrome ou Edge)";
 })();

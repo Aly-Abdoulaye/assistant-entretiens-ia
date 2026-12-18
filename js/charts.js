@@ -7,9 +7,12 @@ window.IP = window.IP || {};
 
 IP.charts = (() => {
   const NS = "http://www.w3.org/2000/svg";
-  const ACCENT = "#2dd4bf";
-  const GRID = "rgba(148,163,184,0.14)";
-  const AXIS_TEXT = "#94a3b8";
+  // Couleurs lues dans le thème actif (clair ou sombre)
+  const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  let ACCENT, GRID, FILL, RING;
+  function readTheme() {
+    ACCENT = css("--chart-line"); GRID = css("--chart-grid"); FILL = css("--chart-fill"); RING = css("--chart-ring");
+  }
 
   function el(tag, attrs = {}, parent) {
     const n = document.createElementNS(NS, tag);
@@ -36,18 +39,18 @@ IP.charts = (() => {
     };
   }
 
+  function scoreClass(score) { return score >= 75 ? "good" : score >= 50 ? "warn" : "bad"; }
   function scoreColor(score) {
-    if (score >= 75) return "#34d399";
-    if (score >= 50) return "#fbbf24";
-    return "#f87171";
+    return css(score >= 75 ? "--good" : score >= 50 ? "--warn" : "--bad");
   }
 
   /* ---------- Jauge circulaire (score global) ---------- */
   function gauge(container, score) {
+    readTheme();
     container.innerHTML = "";
     const size = 200, r = 84, c = 2 * Math.PI * r;
     const svg = el("svg", { viewBox: `0 0 ${size} ${size}`, class: "gauge", role: "img", "aria-label": `Score ${score} sur 100` }, container);
-    el("circle", { cx: 100, cy: 100, r, fill: "none", stroke: "rgba(148,163,184,0.15)", "stroke-width": 14 }, svg);
+    el("circle", { cx: 100, cy: 100, r, fill: "none", stroke: GRID, "stroke-width": 14 }, svg);
     const arc = el("circle", {
       cx: 100, cy: 100, r, fill: "none", stroke: scoreColor(score), "stroke-width": 14,
       "stroke-linecap": "round", "stroke-dasharray": c, "stroke-dashoffset": c,
@@ -62,6 +65,7 @@ IP.charts = (() => {
 
   /* ---------- Courbe d'évolution ---------- */
   function line(container, points, { yMax = 100, format = (p) => p.score } = {}) {
+    readTheme();
     container.innerHTML = "";
     container.classList.add("chart-wrap");
     if (!points.length) { container.innerHTML = '<p class="empty-chart">Pas encore de données.</p>'; return; }
@@ -87,7 +91,7 @@ IP.charts = (() => {
     el("path", { d: area, fill: `url(#${gid})` }, svg);
     el("path", { d, fill: "none", stroke: ACCENT, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }, svg);
 
-    if (points.length <= 24) points.forEach((p, i) => el("circle", { cx: x(i), cy: y(p.score), r: 4, fill: ACCENT, stroke: "#0b1120", "stroke-width": 2 }, svg));
+    if (points.length <= 24) points.forEach((p, i) => el("circle", { cx: x(i), cy: y(p.score), r: 4, fill: ACCENT, stroke: RING, "stroke-width": 2 }, svg));
 
     const step = Math.max(1, Math.ceil(points.length / 6));
     points.forEach((p, i) => {
@@ -97,8 +101,8 @@ IP.charts = (() => {
       }
     });
 
-    const cross = el("line", { y1: m.t, y2: m.t + ih, stroke: "rgba(226,232,240,0.35)", "stroke-dasharray": "3 3", visibility: "hidden" }, svg);
-    const dot = el("circle", { r: 5, fill: ACCENT, stroke: "#0b1120", "stroke-width": 2, visibility: "hidden" }, svg);
+    const cross = el("line", { y1: m.t, y2: m.t + ih, stroke: css("--border-strong"), "stroke-dasharray": "3 3", visibility: "hidden" }, svg);
+    const dot = el("circle", { r: 5, fill: ACCENT, stroke: RING, "stroke-width": 2, visibility: "hidden" }, svg);
     const tip = tooltip(container);
     const hit = el("rect", { x: m.l, y: m.t, width: iw, height: ih, fill: "transparent" }, svg);
     hit.addEventListener("mousemove", (e) => {
@@ -143,6 +147,7 @@ IP.charts = (() => {
 
   /* ---------- Radar (5 critères) ---------- */
   function radar(container, values, labels) {
+    readTheme();
     container.innerHTML = "";
     container.classList.add("chart-wrap");
     const W = 460, H = 300, cx = W / 2, cy = H / 2 + 4, R = 96, n = labels.length;
@@ -163,13 +168,13 @@ IP.charts = (() => {
     });
     const poly = el("polygon", {
       points: values.map((v, i) => pt(i, v / 100).join(",")).join(" "),
-      fill: "rgba(45,212,191,0.22)", stroke: ACCENT, "stroke-width": 2, "stroke-linejoin": "round"
+      fill: FILL, stroke: ACCENT, "stroke-width": 2, "stroke-linejoin": "round"
     }, svg);
     poly.style.transformOrigin = `${cx}px ${cy}px`;
     poly.classList.add("radar-poly");
     values.forEach((v, i) => {
       const [x, y] = pt(i, v / 100);
-      const c = el("circle", { cx: x, cy: y, r: 4, fill: ACCENT, stroke: "#0b1120", "stroke-width": 2 }, svg);
+      const c = el("circle", { cx: x, cy: y, r: 4, fill: ACCENT, stroke: RING, "stroke-width": 2 }, svg);
       const title = el("title", {}, c);
       title.textContent = `${labels[i]} : ${v}/100`;
     });
@@ -177,6 +182,7 @@ IP.charts = (() => {
 
   /* ---------- Mini barres (score par question) ---------- */
   function columns(container, items) {
+    readTheme();
     container.innerHTML = "";
     container.classList.add("chart-wrap");
     if (!items.length) return;
@@ -209,5 +215,5 @@ IP.charts = (() => {
     });
   }
 
-  return { gauge, line, hbars, radar, columns, scoreColor };
+  return { gauge, line, hbars, radar, columns, scoreColor, scoreClass };
 })();

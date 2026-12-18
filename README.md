@@ -22,6 +22,18 @@ InterviewPro est une **application web** qui fait passer au candidat un entretie
 | **Export** | Bilan en **PDF** (impression), données en JSON, vidéo en WebM |
 | **Mode hors ligne** | Sans clé API : banque de questions par domaine et évaluation heuristique, pour pouvoir faire une démo partout |
 
+## 🎨 Expérience utilisateur
+
+L'interface a été pensée pour **mettre le candidat à l'aise** :
+
+- **Design calme et professionnel** : thème clair aux tons chauds par défaut, **mode sombre** en un clic, navigation par barre latérale (barre d'onglets en bas sur mobile).
+- **Accueil personnalisé** : salutation par prénom, résumé de progression, derniers entretiens, conseil du jour, entraînement express en 3 questions.
+- **Configuration en 3 étapes** (domaine → poste et profil → style) avec récapitulatif permanent et suggestions de postes.
+- **Salle d'attente** : test de la caméra, vumètre du micro, écoute de la voix du recruteur, **respiration guidée** pour réduire le stress, questions masquées ou visibles au choix.
+- **Entretien rassurant** : recruteur illustré et animé (il parle, écoute et réfléchit), **bouton pause** qui arrête le chronomètre, conseils à la demande, messages bienveillants, raccourcis clavier (M micro, R répéter, H conseil, P pause, C caméra).
+- **Bilan encourageant** : message adapté au score et comparaison avec la session précédente du même domaine.
+- **Accessibilité** : taille du texte réglable, réduction des animations, navigation au clavier, contrastes soignés.
+
 ## 🚀 Démarrage rapide
 
 Aucune installation et aucun serveur ne sont nécessaires : c'est une application 100 % front-end (HTML, CSS, JavaScript).

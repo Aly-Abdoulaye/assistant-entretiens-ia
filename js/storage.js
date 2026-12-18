@@ -17,7 +17,11 @@ IP.storage = (() => {
     handsFree: true,
     recordVideo: false,
     instantFeedback: true,
-    followUps: true
+    followUps: true,
+    userName: "",
+    theme: "",
+    fontScale: 1,
+    reduceMotion: false
   };
 
   function readJSON(key, fallback) {
