@@ -138,7 +138,7 @@ IP.avatar = (() => {
     const m = maskC.getContext("2d");
     m.clearRect(0, 0, W, H);
     const mx = L.mouthX * W, my = L.mouthY * H, mw = L.mouthWidth * W, cy = L.chinY * H;
-    const rx = mw * 1.25, top = my - mw * 0.42, bottom = cy + mw * 0.15;
+    const rx = mw * 1.3, top = my - mw * 0.5, bottom = cy + mw * 0.55;
     m.filter = `blur(${Math.max(3, mw * 0.22).toFixed(1)}px)`;
     m.fillStyle = "#000";
     m.beginPath();
