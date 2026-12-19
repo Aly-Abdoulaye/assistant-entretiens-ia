@@ -52,7 +52,7 @@ IP.avatar = (() => {
   function useBuiltin(gender) {
     const b = builtin(gender) || builtin(gender === "homme" ? "femme" : "homme");
     if (!b) return false;
-    data = { dataUrl: b.src, visemes: b.visemes || null, landmarks: Object.assign({}, DEFAULT_LM, b.landmarks || {}), gender, builtin: true, date: Date.now() };
+    data = { dataUrl: b.src, visemes: b.visemes || null, blink: b.blink || null, landmarks: Object.assign({}, DEFAULT_LM, b.landmarks || {}), gender, builtin: true, date: Date.now() };
     localStorage.removeItem(KEY);
     img = null;
     notify();
@@ -115,6 +115,37 @@ IP.avatar = (() => {
   const VISEMES = ["half", "a", "o"];
   let vis = { key: null, imgs: {}, w: { half: 0, a: 0, o: 0 }, target: "closed", nextSwitch: 0 };
   let spectrumSource = () => 0.5;
+  const defaultSpeaking = () => synthetic || !!(window.speechSynthesis && window.speechSynthesis.speaking);
+  let speakingSource = defaultSpeaking;
+
+  /* Clignement des yeux (photo « yeux fermés » de la même personne, si fournie) */
+  const eyeC = document.createElement("canvas"), eyeTmp = document.createElement("canvas");
+  let blinkImg = null, blinkKey = "", eyeKey = "", nextBlink = performance.now() + 2500, blinkStart = 0;
+  function drawBlink(ctx, W, H, L) {
+    const src = data && data.blink;
+    if (!src) return;
+    if (blinkKey !== src) { blinkKey = src; blinkImg = new Image(); blinkImg.src = src; }
+    if (!blinkImg.complete || !blinkImg.naturalWidth) return;
+    const now = performance.now();
+    if (now > nextBlink) { blinkStart = now; nextBlink = now + 2500 + Math.random() * 3500; }
+    const e = now - blinkStart;
+    const a = e < 60 ? e / 60 : e < 110 ? 1 : e < 190 ? 1 - (e - 110) / 80 : 0;
+    if (a <= 0.01) return;
+    const k = `${W}:${L.eyesY}`;
+    if (k !== eyeKey) {
+      eyeKey = k; eyeC.width = W; eyeC.height = H;
+      const m = eyeC.getContext("2d");
+      m.filter = `blur(${(W * 0.012).toFixed(1)}px)`;
+      m.fillStyle = "#000";
+      m.beginPath(); m.ellipse(L.mouthX * W, L.eyesY * H, W * 0.17, H * 0.055, 0, 0, Math.PI * 2); m.fill();
+    }
+    eyeTmp.width = W; eyeTmp.height = H;
+    const t = eyeTmp.getContext("2d");
+    t.drawImage(blinkImg, 0, 0, W, H);
+    t.globalCompositeOperation = "destination-in";
+    t.drawImage(eyeC, 0, 0);
+    ctx.globalAlpha = a; ctx.drawImage(eyeTmp, 0, 0); ctx.globalAlpha = 1;
+  }
   const maskC = document.createElement("canvas"), tmpC = document.createElement("canvas");
   let maskKey = "";
 
@@ -147,30 +178,46 @@ IP.avatar = (() => {
     m.filter = "none";
   }
 
-  function pickTarget(lvl, t) {
-    if (lvl < 0.07) return "closed";
-    if (lvl < 0.22) return vis.imgs.half ? "half" : (vis.imgs.a ? "a" : "o");
-    // Forme de la bouche selon le timbre : sons graves -> « o », clairs -> « a »
+  /* Le volume est normalisé par le pic récent (voix forte ou faible = même amplitude de bouche) */
+  let peak = 0.15, lastShape = "closed";
+  function nextShape(norm) {
+    // Pauses entre les mots : bouche fermée
+    if (norm < 0.14) return "closed";
     const c = spectrumSource();
-    if (vis.imgs.o && vis.imgs.a) return c < 0.34 ? "o" : "a";
-    return vis.imgs.a ? "a" : (vis.imgs.o ? "o" : "half");
+    let pool;
+    if (norm < 0.35) pool = ["half", "half", "closed", "o"];
+    else if (norm < 0.65) pool = ["half", "a", "o", c < 0.34 ? "o" : "a"];
+    else pool = ["a", "a", "o", "half", c < 0.34 ? "o" : "a"];
+    pool = pool.filter((k) => k === "closed" || vis.imgs[k]);
+    // Jamais deux fois la même forme de suite : la bouche bouge en continu
+    const choices = pool.filter((k) => k !== lastShape);
+    const pick = (choices.length ? choices : pool)[Math.floor(Math.random() * (choices.length || pool.length))] || "closed";
+    lastShape = pick;
+    return pick;
   }
 
-  function drawVisemes(ctx, W, H, lvl, t) {
+  function drawVisemes(ctx, W, H) {
     const L = data.landmarks || DEFAULT_LM;
     buildMask(W, H, L);
     const now = performance.now();
+    const raw = Math.max(0, Math.min(1, levelSource() || 0));
+    peak = Math.max(raw, peak * 0.996, 0.08);
+    const talking = speakingSource();
     if (now >= vis.nextSwitch) {
-      // Une nouvelle forme de bouche environ toutes les 70-110 ms (rythme des syllabes)
-      vis.target = synthetic && lvl > 0.07 ? ["half", "a", "o", "a", "half"][Math.floor(Math.random() * 5)] : pickTarget(lvl, t);
-      if (!vis.imgs[vis.target] && vis.target !== "closed") vis.target = "half";
-      vis.nextSwitch = now + 70 + Math.random() * 40;
+      let norm = raw / peak;
+      // Voix de synthèse du navigateur : pas de volume mesurable, on simule le rythme des syllabes
+      if (talking && raw < 0.02 && synthetic) norm = 0.2 + Math.random() * 0.8;
+      if (talking && raw < 0.02 && !synthetic) norm = 0.3 + Math.random() * 0.7;
+      vis.target = talking || raw > 0.06 ? nextShape(norm) : "closed";
+      if (vis.target === "closed") lastShape = "closed";
+      // Rythme des syllabes : une nouvelle forme toutes les 80-140 ms
+      vis.nextSwitch = now + 80 + Math.random() * 60;
     }
     tmpC.width = W; tmpC.height = H;
     const tc = tmpC.getContext("2d");
     VISEMES.forEach((k) => {
       const goal = vis.target === k ? 1 : 0;
-      vis.w[k] += (goal - vis.w[k]) * 0.45;
+      vis.w[k] += (goal - vis.w[k]) * 0.5;
       const w = vis.w[k];
       const im = vis.imgs[k];
       if (w < 0.02 || !im || !im.complete || !im.naturalWidth) return;
@@ -211,7 +258,8 @@ IP.avatar = (() => {
     const L = data.landmarks || DEFAULT_LM;
     const d = Math.pow(smooth, 0.8) * 0.02 * H;
     if (visemeImgs()) {
-      drawVisemes(ctx, W, H, smooth, t);
+      drawVisemes(ctx, W, H);
+      drawBlink(ctx, W, H, L);
     } else if (d > 0.6) {
       const mx = L.mouthX * W, my = L.mouthY * H, mw = L.mouthWidth * W;
       // Intérieur de la bouche
@@ -278,6 +326,7 @@ IP.avatar = (() => {
 
   function setLevelSource(fn) { levelSource = typeof fn === "function" ? fn : () => 0; }
   function setSynthetic(on) { synthetic = !!on; }
+  function setSpeakingSource(fn) { speakingSource = typeof fn === "function" ? fn : defaultSpeaking; }
   function setSpectrumSource(fn) { spectrumSource = typeof fn === "function" ? fn : () => 0.5; }
 
   // Premier lancement : visage fourni avec l'application, s'il existe
@@ -286,10 +335,10 @@ IP.avatar = (() => {
     try { st = JSON.parse(localStorage.getItem(IP.config.storageKeys.settings) || "{}"); } catch (_) {}
     if (!st.avatarDisabled) {
       const b = builtin(st.recruiterGender || "femme");
-      if (b) data = { dataUrl: b.src, visemes: b.visemes || null, landmarks: Object.assign({}, DEFAULT_LM, b.landmarks || {}), gender: st.recruiterGender || "femme", builtin: true };
+      if (b) data = { dataUrl: b.src, visemes: b.visemes || null, blink: b.blink || null, landmarks: Object.assign({}, DEFAULT_LM, b.landmarks || {}), gender: st.recruiterGender || "femme", builtin: true };
     }
   }
 
   notify();
-  return { has, get, clear, generate, mount, setLevelSource, setSynthetic, setSpectrumSource, useBuiltin, builtin, importPhoto };
+  return { has, get, clear, generate, mount, setLevelSource, setSynthetic, setSpectrumSource, setSpeakingSource, useBuiltin, builtin, importPhoto };
 })();

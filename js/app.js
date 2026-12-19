@@ -609,6 +609,7 @@
       L.rt.session = session;
       IP.avatar.setLevelSource(() => session.outLevel());
       IP.avatar.setSpectrumSource(() => session.outCentroid());
+      IP.avatar.setSpeakingSource(() => session.isSpeaking());
       startRtMeter();
       $("#q-text").textContent = "Parlez naturellement : le recruteur vous entend en continu. Vous pouvez lui couper la parole.";
       session.sendText("(Le candidat vient de rejoindre l'appel vidéo. Présente-toi et commence l'entretien.)");
@@ -737,6 +738,7 @@
     if (R.session) { R.session.stop(); R.session = null; }
     IP.avatar.setLevelSource(null);
     IP.avatar.setSpectrumSource(null);
+    IP.avatar.setSpeakingSource(null);
     $("#pip").classList.remove("speaking-user");
   }
 
