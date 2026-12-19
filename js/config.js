@@ -22,7 +22,9 @@ IP.config = {
   proxyUrl: "https://assistant-entretiens-ia.vercel.app/api/gemini",
   /* Visages réalistes fournis avec l'application (portraits générés par IA). */
   builtinAvatars: {
-    femme: { src: "assets/avatars/femme.jpg", landmarks: { mouthX: 0.5, mouthY: 0.498, mouthWidth: 0.117, chinY: 0.586, eyesY: 0.355 } },
+    femme: { src: "assets/avatars/femme.jpg",
+      visemes: { half: "assets/avatars/femme-half.jpg", a: "assets/avatars/femme-a.jpg", o: "assets/avatars/femme-o.jpg" },
+      landmarks: { mouthX: 0.5, mouthY: 0.498, mouthWidth: 0.117, chinY: 0.586, eyesY: 0.355 } },
     homme: { src: "assets/avatars/homme.jpg",
       visemes: { half: "assets/avatars/homme-half.jpg", a: "assets/avatars/homme-a.jpg", o: "assets/avatars/homme-o.jpg" },
       landmarks: { mouthX: 0.5, mouthY: 0.486, mouthWidth: 0.112, chinY: 0.572, eyesY: 0.344 } }
