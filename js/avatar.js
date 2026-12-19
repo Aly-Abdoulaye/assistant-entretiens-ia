@@ -52,7 +52,7 @@ IP.avatar = (() => {
   function useBuiltin(gender) {
     const b = builtin(gender) || builtin(gender === "homme" ? "femme" : "homme");
     if (!b) return false;
-    data = { dataUrl: b.src, landmarks: Object.assign({}, DEFAULT_LM, b.landmarks || {}), gender, builtin: true, date: Date.now() };
+    data = { dataUrl: b.src, visemes: b.visemes || null, landmarks: Object.assign({}, DEFAULT_LM, b.landmarks || {}), gender, builtin: true, date: Date.now() };
     localStorage.removeItem(KEY);
     img = null;
     notify();
@@ -110,6 +110,81 @@ IP.avatar = (() => {
   const jaw = document.createElement("canvas");
   let smooth = 0, t0 = performance.now();
 
+  /* Visèmes : vraies photos de la même personne, bouche dans différentes positions.
+     On ne fond que la zone bouche/menton (masque flou) pour un rendu photographique. */
+  const VISEMES = ["half", "a", "o"];
+  let vis = { key: null, imgs: {}, w: { half: 0, a: 0, o: 0 }, target: "closed", nextSwitch: 0 };
+  let spectrumSource = () => 0.5;
+  const maskC = document.createElement("canvas"), tmpC = document.createElement("canvas");
+  let maskKey = "";
+
+  function visemeImgs() {
+    const v = data && data.visemes;
+    if (!v) return null;
+    const key = JSON.stringify(v);
+    if (vis.key !== key) {
+      vis.key = key; vis.imgs = {};
+      VISEMES.forEach((k) => { if (v[k]) { const i = new Image(); i.src = v[k]; vis.imgs[k] = i; } });
+    }
+    const ready = VISEMES.filter((k) => vis.imgs[k] && vis.imgs[k].complete && vis.imgs[k].naturalWidth);
+    return ready.length ? ready : null;
+  }
+
+  function buildMask(W, H, L) {
+    const key = `${W}x${H}:${L.mouthX},${L.mouthY},${L.mouthWidth},${L.chinY}`;
+    if (key === maskKey) return;
+    maskKey = key;
+    maskC.width = W; maskC.height = H;
+    const m = maskC.getContext("2d");
+    m.clearRect(0, 0, W, H);
+    const mx = L.mouthX * W, my = L.mouthY * H, mw = L.mouthWidth * W, cy = L.chinY * H;
+    const rx = mw * 1.25, top = my - mw * 0.42, bottom = cy + mw * 0.15;
+    m.filter = `blur(${Math.max(3, mw * 0.22).toFixed(1)}px)`;
+    m.fillStyle = "#000";
+    m.beginPath();
+    m.ellipse(mx, (top + bottom) / 2, rx, (bottom - top) / 2, 0, 0, Math.PI * 2);
+    m.fill();
+    m.filter = "none";
+  }
+
+  function pickTarget(lvl, t) {
+    if (lvl < 0.07) return "closed";
+    if (lvl < 0.22) return vis.imgs.half ? "half" : (vis.imgs.a ? "a" : "o");
+    // Forme de la bouche selon le timbre : sons graves -> « o », clairs -> « a »
+    const c = spectrumSource();
+    if (vis.imgs.o && vis.imgs.a) return c < 0.34 ? "o" : "a";
+    return vis.imgs.a ? "a" : (vis.imgs.o ? "o" : "half");
+  }
+
+  function drawVisemes(ctx, W, H, lvl, t) {
+    const L = data.landmarks || DEFAULT_LM;
+    buildMask(W, H, L);
+    const now = performance.now();
+    if (now >= vis.nextSwitch) {
+      // Une nouvelle forme de bouche environ toutes les 70-110 ms (rythme des syllabes)
+      vis.target = synthetic && lvl > 0.07 ? ["half", "a", "o", "a", "half"][Math.floor(Math.random() * 5)] : pickTarget(lvl, t);
+      if (!vis.imgs[vis.target] && vis.target !== "closed") vis.target = "half";
+      vis.nextSwitch = now + 70 + Math.random() * 40;
+    }
+    tmpC.width = W; tmpC.height = H;
+    const tc = tmpC.getContext("2d");
+    VISEMES.forEach((k) => {
+      const goal = vis.target === k ? 1 : 0;
+      vis.w[k] += (goal - vis.w[k]) * 0.45;
+      const w = vis.w[k];
+      const im = vis.imgs[k];
+      if (w < 0.02 || !im || !im.complete || !im.naturalWidth) return;
+      tc.globalCompositeOperation = "source-over";
+      tc.clearRect(0, 0, W, H);
+      tc.drawImage(im, 0, 0, W, H);
+      tc.globalCompositeOperation = "destination-in";
+      tc.drawImage(maskC, 0, 0);
+      ctx.globalAlpha = Math.min(1, w);
+      ctx.drawImage(tmpC, 0, 0);
+      ctx.globalAlpha = 1;
+    });
+  }
+
   function draw(canvas) {
     const ctx = canvas.getContext("2d");
     const W = canvas.width, H = canvas.height;
@@ -135,7 +210,9 @@ IP.avatar = (() => {
 
     const L = data.landmarks || DEFAULT_LM;
     const d = Math.pow(smooth, 0.8) * 0.02 * H;
-    if (d > 0.6) {
+    if (visemeImgs()) {
+      drawVisemes(ctx, W, H, smooth, t);
+    } else if (d > 0.6) {
       const mx = L.mouthX * W, my = L.mouthY * H, mw = L.mouthWidth * W;
       // Intérieur de la bouche
       const rx = mw * 0.47, ry = d / 2 + 0.5;
@@ -201,6 +278,7 @@ IP.avatar = (() => {
 
   function setLevelSource(fn) { levelSource = typeof fn === "function" ? fn : () => 0; }
   function setSynthetic(on) { synthetic = !!on; }
+  function setSpectrumSource(fn) { spectrumSource = typeof fn === "function" ? fn : () => 0.5; }
 
   // Premier lancement : visage fourni avec l'application, s'il existe
   if (!data) {
@@ -208,10 +286,10 @@ IP.avatar = (() => {
     try { st = JSON.parse(localStorage.getItem(IP.config.storageKeys.settings) || "{}"); } catch (_) {}
     if (!st.avatarDisabled) {
       const b = builtin(st.recruiterGender || "femme");
-      if (b) data = { dataUrl: b.src, landmarks: Object.assign({}, DEFAULT_LM, b.landmarks || {}), gender: st.recruiterGender || "femme", builtin: true };
+      if (b) data = { dataUrl: b.src, visemes: b.visemes || null, landmarks: Object.assign({}, DEFAULT_LM, b.landmarks || {}), gender: st.recruiterGender || "femme", builtin: true };
     }
   }
 
   notify();
-  return { has, get, clear, generate, mount, setLevelSource, setSynthetic, useBuiltin, builtin, importPhoto };
+  return { has, get, clear, generate, mount, setLevelSource, setSynthetic, setSpectrumSource, useBuiltin, builtin, importPhoto };
 })();

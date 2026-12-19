@@ -220,6 +220,14 @@ IP.live = (() => {
       setPaused(on) { muted = !!on; if (on) { flushAudio(); out.suspend(); } else out.resume(); },
       isSpeaking: () => speaking,
       outLevel: () => rms(outAn),
+      /* Timbre de la voix (0 = grave, 1 = aigu) : choisit la forme de bouche « o » ou « a » */
+      outCentroid: () => {
+        const f = new Uint8Array(outAn.frequencyBinCount);
+        outAn.getByteFrequencyData(f);
+        let sum = 0, wsum = 0;
+        for (let i = 2; i < f.length * 0.5; i++) { sum += f[i]; wsum += f[i] * i; }
+        return sum ? Math.min(1, (wsum / sum) / (f.length * 0.25)) : 0.5;
+      },
       inLevel: () => (muted ? 0 : rms(inAn)),
       stop() { if (closed) return; closed = true; try { ws.close(1000); } catch (_) {} cleanup(); }
     };

@@ -608,6 +608,7 @@
       if (!state.live || state.live !== L || L.finished) { session.stop(); return; }
       L.rt.session = session;
       IP.avatar.setLevelSource(() => session.outLevel());
+      IP.avatar.setSpectrumSource(() => session.outCentroid());
       startRtMeter();
       $("#q-text").textContent = "Parlez naturellement : le recruteur vous entend en continu. Vous pouvez lui couper la parole.";
       session.sendText("(Le candidat vient de rejoindre l'appel vidéo. Présente-toi et commence l'entretien.)");
@@ -735,6 +736,7 @@
     rtFlush("ai"); rtFlush("user");
     if (R.session) { R.session.stop(); R.session = null; }
     IP.avatar.setLevelSource(null);
+    IP.avatar.setSpectrumSource(null);
     $("#pip").classList.remove("speaking-user");
   }
 
